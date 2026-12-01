@@ -630,6 +630,57 @@ function ioIsCurrentCalendarMonth(bounds) {
   return bounds.year === current.year && bounds.month === current.month;
 }
 
+/**
+ * لو المشروع له أكتر من مستخلص في نفس الشهر، بطاقة القائمة تعرض المعتمد
+ * صاحب رقم المستخلص (مثل final 04) مش أحدث مستخلص لسه من غير رقم.
+ * المستخلصات الأخرى تفضل في الفواتير ولا تُحذف.
+ */
+function ioMonthlyChecklistInvoiceRank(row) {
+  const approved = String(row.status || '') === IO_STATUS.APPROVED ? 1 : 0;
+  const numbered = String(row.extract_number || '').trim() !== '' ? 1 : 0;
+  const createdMs = row.created_at ? new Date(row.created_at).getTime() : 0;
+  const id = parseInt(row.id, 10);
+  return [approved, numbered, Number.isNaN(createdMs) ? 0 : createdMs, Number.isNaN(id) ? 0 : id];
+}
+
+function ioPickMonthlyChecklistInvoice(rows) {
+  let best = null;
+  let bestRank = null;
+  for (const row of rows || []) {
+    const rank = ioMonthlyChecklistInvoiceRank(row);
+    if (!best) {
+      best = row;
+      bestRank = rank;
+      continue;
+    }
+    for (let i = 0; i < rank.length; i += 1) {
+      if (rank[i] === bestRank[i]) continue;
+      if (rank[i] > bestRank[i]) {
+        best = row;
+        bestRank = rank;
+      }
+      break;
+    }
+  }
+  return best;
+}
+
+function ioIndexChecklistInvoices(rows, keyFn) {
+  const grouped = new Map();
+  for (const row of rows || []) {
+    const key = keyFn(row);
+    if (key == null || key === '') continue;
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(row);
+  }
+  const picked = new Map();
+  for (const [key, group] of grouped) {
+    const invoice = ioPickMonthlyChecklistInvoice(group);
+    if (invoice) picked.set(key, invoice);
+  }
+  return picked;
+}
+
 /** تلوين اكتمال المراحل يبدأ من نوفمبر 2026 فقط وللأشهر المنتهية. */
 function ioMonthCompletionColoring(bounds) {
   const current = ioCurrentCalendarMonthBoundsEgypt();
@@ -1471,18 +1522,19 @@ function registerInvoicesOwnerRoutes(app, pool, deps) {
       const invoiceByProjectId = new Map();
       if (projectIds.length > 0) {
         const inv = await pool.query(
-          `SELECT DISTINCT ON (project_id)
-              id, project_id, project_name, status, extract_number,
+          `SELECT id, project_id, project_name, status, extract_number,
               sent_to_client, client_replied, collected, created_at
            FROM invoices_owner
            WHERE project_id = ANY($1::int[])
              AND created_at >= $2
-             AND created_at < $3
-           ORDER BY project_id, created_at DESC, id DESC`,
+             AND created_at < $3`,
           [projectIds, bounds.startIso, bounds.endIso],
         );
-        for (const row of inv.rows) {
-          invoiceByProjectId.set(parseInt(row.project_id, 10), row);
+        for (const [projectId, row] of ioIndexChecklistInvoices(inv.rows, (row) => {
+          const projectId = parseInt(row.project_id, 10);
+          return Number.isNaN(projectId) ? null : projectId;
+        })) {
+          invoiceByProjectId.set(projectId, row);
         }
       }
 
@@ -1493,22 +1545,19 @@ function registerInvoicesOwnerRoutes(app, pool, deps) {
       const invoiceByOtherName = new Map();
       if (otherNames.length > 0) {
         const invOther = await pool.query(
-          `SELECT DISTINCT ON (lower(trim(project_name)))
-              id, project_id, project_name, status, extract_number,
+          `SELECT id, project_id, project_name, status, extract_number,
               sent_to_client, client_replied, collected, created_at
            FROM invoices_owner
            WHERE project_id IS NULL
              AND lower(trim(project_name)) = ANY($1::text[])
              AND created_at >= $2
-             AND created_at < $3
-           ORDER BY lower(trim(project_name)), created_at DESC, id DESC`,
+             AND created_at < $3`,
           [otherNames, bounds.startIso, bounds.endIso],
         );
-        for (const row of invOther.rows) {
-          invoiceByOtherName.set(
-            String(row.project_name || '').trim().toLowerCase(),
-            row,
-          );
+        for (const [name, row] of ioIndexChecklistInvoices(invOther.rows, (row) =>
+          String(row.project_name || '').trim().toLowerCase(),
+        )) {
+          invoiceByOtherName.set(name, row);
         }
       }
 
@@ -2535,4 +2584,5 @@ module.exports = {
   ioCanDownloadAttachments,
   ioCanDeleteAttachment,
   ioIsCurrentAssignee,
+  ioPickMonthlyChecklistInvoice,
 };
