@@ -624,6 +624,12 @@ function ioParseMonthQuery(query) {
   return current;
 }
 
+/** المزامنة التلقائية للقائمة تخص الشهر الحالي فقط، حتى لا يعيد الشهور السابقة إضافة مشروع اتحذف من القائمة. */
+function ioIsCurrentCalendarMonth(bounds) {
+  const current = ioCurrentCalendarMonthBoundsEgypt();
+  return bounds.year === current.year && bounds.month === current.month;
+}
+
 /** تلوين اكتمال المراحل يبدأ من نوفمبر 2026 فقط وللأشهر المنتهية. */
 function ioMonthCompletionColoring(bounds) {
   const current = ioCurrentCalendarMonthBoundsEgypt();
@@ -1440,7 +1446,9 @@ function registerInvoicesOwnerRoutes(app, pool, deps) {
       }
 
       const bounds = ioParseMonthQuery(req.query || {});
-      await ioSyncMonthlyChecklistForMonth(pool, bounds);
+      if (ioIsCurrentCalendarMonth(bounds)) {
+        await ioSyncMonthlyChecklistForMonth(pool, bounds);
+      }
 
       const monthKey = `${bounds.year}-${String(bounds.month).padStart(2, '0')}`;
       const coloring = ioMonthCompletionColoring(bounds);
