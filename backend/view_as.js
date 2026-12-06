@@ -15,6 +15,7 @@ const VIEW_AS_ALLOWED_ROLES = new Set([
   'technical_office',
   'top_management',
   'op_coordinator',
+  'sub_admin',
   'qs',
   'finance',
   'purchaser',

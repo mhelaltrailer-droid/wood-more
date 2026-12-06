@@ -9,6 +9,7 @@ class HomeIconItem {
 
 class IconVisibilityService {
   static const String roleAppAdmin = 'app_admin';
+  static const String roleSubAdmin = 'sub_admin';
   static const String roleSiteEngineer = 'site_engineer';
   static const String roleSiteEngineerManager = 'site_engineer_manager';
   static const String roleProjectsManager = 'projects_manager';
@@ -148,6 +149,7 @@ class IconVisibilityService {
 
   static const Map<String, String> roleTitles = {
     roleAppAdmin: 'App admin',
+    roleSubAdmin: 'Sub-Admin',
     roleSiteEngineer: 'Site engineer',
     roleSiteEngineerManager: 'مدير المشروعات',
     roleProjectsManager: 'Projects Manager',
@@ -267,37 +269,43 @@ class IconVisibilityService {
       contInvoicesIcon,
       contractorAccountsIcon,
     ],
-    roleAppAdmin: [
-      HomeIconItem(id: 'attendance_reports', label: 'تقارير الحضور والانصراف'),
-      HomeIconItem(
-        id: 'work_plan_tracking_report',
-        label: 'تقارير متابعة خطط اليوم/الغد',
-      ),
-      HomeIconItem(id: 'weekly_report', label: 'التقرير الاسبوعي'),
-      HomeIconItem(
-        id: 'postpone_fines_reports',
-        label: 'تقارير التأجيل/الغرامات',
-      ),
-      HomeIconItem(id: 'new_icon', label: 'Control'),
-      HomeIconItem(id: 'contractor_report', label: 'تقارير المقاول'),
-      withdrawalFilesReportsIcon,
-      documentControlIcon,
-      HomeIconItem(id: 'warehouses_view', label: 'المخازن'),
-      HomeIconItem(id: 'admin_project_structure', label: 'هيكلة المشروعات'),
-      invoiceStructureIcon,
-      HomeIconItem(id: 'admin_dashboard', label: 'لوح التحكم'),
-      HomeIconItem(id: 'reports_sys', label: 'Reports -SYS'),
-      balancesExpensesIcon,
-      meetingsIcon,
-      invoicesOwnerIcon,
-      contInvoicesIcon,
-      contProgressIcon,
-      contractorAccountsIcon,
-    ],
+    roleAppAdmin: _appAdminHomeIcons,
+    /// مؤقتاً نفس أيقونات App admin — يضبطها المسؤول من Icons Control.
+    roleSubAdmin: _appAdminHomeIcons,
   };
 
+  static const List<HomeIconItem> _appAdminHomeIcons = [
+    HomeIconItem(id: 'attendance_reports', label: 'تقارير الحضور والانصراف'),
+    HomeIconItem(
+      id: 'work_plan_tracking_report',
+      label: 'تقارير متابعة خطط اليوم/الغد',
+    ),
+    HomeIconItem(id: 'weekly_report', label: 'التقرير الاسبوعي'),
+    HomeIconItem(
+      id: 'postpone_fines_reports',
+      label: 'تقارير التأجيل/الغرامات',
+    ),
+    HomeIconItem(id: 'new_icon', label: 'Control'),
+    HomeIconItem(id: 'contractor_report', label: 'تقارير المقاول'),
+    withdrawalFilesReportsIcon,
+    documentControlIcon,
+    HomeIconItem(id: 'warehouses_view', label: 'المخازن'),
+    HomeIconItem(id: 'admin_project_structure', label: 'هيكلة المشروعات'),
+    invoiceStructureIcon,
+    HomeIconItem(id: 'admin_dashboard', label: 'لوح التحكم'),
+    HomeIconItem(id: 'reports_sys', label: 'Reports -SYS'),
+    balancesExpensesIcon,
+    meetingsIcon,
+    invoicesOwnerIcon,
+    contInvoicesIcon,
+    contProgressIcon,
+    contractorAccountsIcon,
+  ];
+
   static bool _defaultVisible(String role, String iconId) {
-    if (iconId == 'contractor_accounts') return role == roleAppAdmin;
+    if (iconId == 'contractor_accounts') {
+      return role == roleAppAdmin || role == roleSubAdmin;
+    }
     if (iconId == 'cont_progress') return role == roleQs;
     return !hiddenByDefaultIconIds.contains(iconId);
   }

@@ -12,6 +12,7 @@ class UserModel {
   static const String technicalOfficeRoleLabel = 'المكتب الفني';
   static const String topManagementRoleLabel = 'Top Managment';
   static const String opCoordinatorRoleLabel = 'Op-Coordinator';
+  static const String subAdminRoleLabel = 'Sub-Admin';
   static const String qsRoleLabel = 'QS';
   static const String financeRoleLabel = 'Finance';
   static const String purchaserRoleLabel = 'Purchaser';
@@ -21,6 +22,7 @@ class UserModel {
 
   /// قيمة الدور في قاعدة البيانات.
   static const String roleProjectsManager = 'projects_manager';
+  static const String roleSubAdmin = 'sub_admin';
   static const String roleQs = 'qs';
   static const String roleFinance = 'finance';
   static const String rolePurchaser = 'purchaser';
@@ -80,6 +82,7 @@ class UserModel {
   bool get isTopManagement => role == shopDrawingRoleTopManagement;
   bool get isOperationManager => role == 'operation_manager';
   bool get isOpCoordinator => role == 'op_coordinator';
+  bool get isSubAdmin => role == roleSubAdmin;
   bool get isQs => role == roleQs;
   bool get isFinance => role == roleFinance;
   bool get isPurchaser => role == rolePurchaser;
@@ -97,6 +100,7 @@ class UserModel {
       isOperationManager ||
       hasSiteEngineerManagerPrivileges ||
       isTechnicalOffice ||
+      isSubAdmin ||
       isPrimaryAppAdmin;
 
   bool get canUseMeetingsNotification => canAccessMeetings;
@@ -142,7 +146,7 @@ class UserModel {
 
   /// عرض مرفقات IR/MIR ووحدات المستندات (بدون رفع من مهندس الموقع).
   bool get canViewUploadedDocuments =>
-      isManager || isAdmin || isDocumentController;
+      isManager || isAdmin || isSubAdmin || isDocumentController;
   bool get isManager =>
       hasSiteEngineerManagerPrivileges ||
       role == 'general_supervisor' ||
@@ -155,7 +159,8 @@ class UserModel {
       hasSiteEngineerManagerPrivileges ||
       role == 'general_supervisor' ||
       role == 'operation_manager' ||
-      role == 'app_admin';
+      role == 'app_admin' ||
+      isSubAdmin;
   bool get isAdmin => role == 'app_admin';
   bool get isAccountant => role == 'accountant';
 
@@ -185,9 +190,9 @@ class UserModel {
   /// التحكم في إظهار/إخفاء أيقونات الواجهة — لهذا البريد فقط.
   bool get canManageIconsControl => isPrimaryAppAdmin;
 
-  /// تقارير التأجيل/الغرامات: مدير العمليات، أو مسؤول التطبيق بهذا البريد فقط.
+  /// تقارير التأجيل/الغرامات: مدير العمليات، Sub-Admin، أو المسؤول الأساسي.
   bool get canAccessPostponeFinesReports =>
-      role == 'operation_manager' || isPrimaryAppAdmin;
+      role == 'operation_manager' || isSubAdmin || isPrimaryAppAdmin;
 
   /// حذف مرفقات IR / MIR — مسؤول التطبيق بهذا البريد فقط.
   bool get canDeleteIrMirAttachments => isPrimaryAppAdmin && isAdmin;
@@ -211,18 +216,20 @@ class UserModel {
   /// حذف أي حركة من سجل العهد/المصروفات — المسؤول الأساسي فقط.
   bool get canDeleteCustodyLogMovements => isPrimaryAppAdmin;
 
-  /// Cont-Invoices — QS / Ah.Amin / PM / OM / app_admin (الظهور أيضاً عبر Icons Control).
+  /// Cont-Invoices — QS / Ah.Amin / PM / OM / app_admin / Sub-Admin (الظهور أيضاً عبر Icons Control).
   bool get canAccessContInvoices =>
       isQs ||
       isAccountant ||
       isProjectsManager ||
       isOperationManager ||
-      isAdmin;
+      isAdmin ||
+      isSubAdmin;
 
   /// حسابات المقاولين — أهلية الدور؛ الظهور الفعلي عبر Icons Control
-  /// (افتراضي On لكل app_admin فقط).
+  /// (افتراضي On لكل app_admin / Sub-Admin).
   bool get canAccessContractorAccounts =>
       isAdmin ||
+      isSubAdmin ||
       isQs ||
       isAccountant ||
       isFinance ||
@@ -231,18 +238,19 @@ class UserModel {
 
   /// مستخلص مقاول-Progress — الأدمن و QS-User يدخلان نسب الإنجاز.
   bool get canAccessContProgress =>
-      isAdmin || isQs || isContInvoicesQsEmail(email);
+      isAdmin || isSubAdmin || isQs || isContInvoicesQsEmail(email);
 
   /// تعديل/حذف إنجازات Progress — المسؤول الأساسي فقط.
   bool get canManageContProgressReports => isPrimaryAppAdmin;
 
-  /// أيقونة Invoices (Owner) — QS، Finance، المكتب الفني، العمليات، Projects Manager، Ah.Amin، والمسؤول الأساسي.
+  /// أيقونة Invoices (Owner) — QS، Finance، المكتب الفني، العمليات، Projects Manager، Sub-Admin، Ah.Amin، والمسؤول الأساسي.
   bool get canAccessInvoicesOwner =>
       isQs ||
       isFinance ||
       isTechnicalOffice ||
       isOperationManager ||
       isProjectsManager ||
+      isSubAdmin ||
       canCreateInvoicesOwner ||
       canManageInvoicesOwner;
 
@@ -348,6 +356,7 @@ class UserModel {
   /// عرض النظام كاملاً: أرشيف + كل المرفوضة + تبويب «الكل».
   bool get canViewReportsSysFullAccess =>
       role == 'app_admin' ||
+      isSubAdmin ||
       role == 'operation_manager' ||
       hasSiteEngineerManagerPrivileges ||
       role == 'general_supervisor' ||
@@ -360,9 +369,9 @@ class UserModel {
 
   bool get canViewReportsSysAllTab => canViewReportsSysFullAccess;
 
-  /// تصدير PDF للتقارير المؤرشفة — مدير العمليات + مسؤولو التطبيق.
+  /// تصدير PDF للتقارير المؤرشفة — مدير العمليات + مسؤولو التطبيق + Sub-Admin.
   bool get canExportReportsSysArchivePdf =>
-      isOperationManager || isAdmin;
+      isOperationManager || isAdmin || isSubAdmin;
 
   /// تبويب سجل حركات Reports-SYS — Operation Manager + المسؤول الأساسي فقط.
   bool get canViewReportsSysActivityLog =>

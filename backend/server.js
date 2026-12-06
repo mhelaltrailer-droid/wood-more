@@ -717,6 +717,7 @@ function reportsSysCanViewActivityLog(role, email) {
 function reportsSysHasFullAccess(role) {
   const r = String(role || '').trim();
   return r === 'app_admin'
+    || r === 'sub_admin'
     || r === 'operation_manager'
     || isSemLikeRole(r)
     || r === 'general_supervisor'
@@ -2130,6 +2131,28 @@ async function ensureHomeIconsVisibilitySetting() {
         cont_progress: false,
         contractor_accounts: true,
       },
+      // مؤقتاً نفس أيقونات app_admin — يُضبط من Icons Control.
+      sub_admin: {
+        attendance_reports: true,
+        work_plan_tracking_report: true,
+        weekly_report: true,
+        postpone_fines_reports: true,
+        new_icon: true,
+        contractor_report: true,
+        admin_project_structure: true,
+        admin_dashboard: true,
+        ir_mir: true,
+        warehouses_view: true,
+        ms_sd: true,
+        qs_invs: true,
+        mos_itp: true,
+        meetings: true,
+        invoices_owner: true,
+        cont_invoices: false,
+        invoice_structure: false,
+        cont_progress: false,
+        contractor_accounts: true,
+      },
       document_controller: {
         ir_mir: true,
         ms_sd: true,
@@ -2500,7 +2523,7 @@ app.put('/users/:id/home-icon-order', async (req, res) => {
 app.put('/home-icons-visibility/:role', async (req, res) => {
   try {
     const role = String(req.params.role || '').trim();
-    const allowedRoles = new Set(['site_engineer', 'site_engineer_manager', 'projects_manager', 'general_supervisor', 'operation_manager', 'app_admin', 'accountant', 'document_controller', 'technical_office', 'top_management', 'op_coordinator', 'qs', 'finance', 'purchaser']);
+    const allowedRoles = new Set(['site_engineer', 'site_engineer_manager', 'projects_manager', 'general_supervisor', 'operation_manager', 'app_admin', 'sub_admin', 'accountant', 'document_controller', 'technical_office', 'top_management', 'op_coordinator', 'qs', 'finance', 'purchaser']);
     if (!allowedRoles.has(role)) return res.status(400).json({ error: 'invalid role' });
 
     const requesterEmail = String(req.body?.requesterEmail || '').trim().toLowerCase();
