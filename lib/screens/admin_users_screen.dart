@@ -103,6 +103,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                       value: 'purchaser',
                       child: Text(UserModel.purchaserRoleLabel),
                     ),
+                    DropdownMenuItem(
+                      value: 'sub_admin',
+                      child: Text(UserModel.subAdminRoleLabel),
+                    ),
                     DropdownMenuItem(value: 'app_admin', child: Text('مسؤول التطبيق')),
                   ],
                   onChanged: (v) => setDialog(() => role = v ?? role),
@@ -188,6 +192,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     if (r == 'qs') return UserModel.qsRoleLabel;
     if (r == 'finance') return UserModel.financeRoleLabel;
     if (r == 'purchaser') return UserModel.purchaserRoleLabel;
+    if (r == 'sub_admin') return UserModel.subAdminRoleLabel;
     if (r == 'app_admin') return 'مسؤول التطبيق';
     return r;
   }

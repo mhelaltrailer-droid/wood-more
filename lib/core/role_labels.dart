@@ -23,6 +23,8 @@ String arabicRoleLabel(String role) {
       return UserModel.topManagementRoleLabel;
     case 'op_coordinator':
       return UserModel.opCoordinatorRoleLabel;
+    case 'sub_admin':
+      return UserModel.subAdminRoleLabel;
     case 'qs':
       return UserModel.qsRoleLabel;
     case 'finance':
