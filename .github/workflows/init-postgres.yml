@@ -1,6 +1,8 @@
 # Runs backend/init-db.sql against your PostgreSQL instance (e.g. Render external URL).
 #
-# Triggers: push to main (includes merges into main), or manual run.
+# Trigger: manual run only (Actions tab > Run workflow).
+# It used to run on every push to main, which re-inserted old dump rows
+# into the live database. Run it only when setting up a fresh database.
 #
 # Required GitHub secret:
 #   DATABASE_URL — Render “External Database URL” (postgresql://…)
@@ -8,9 +10,6 @@
 name: Initialize PostgreSQL schema
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 jobs:
