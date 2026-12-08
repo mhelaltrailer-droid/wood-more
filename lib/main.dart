@@ -124,13 +124,17 @@ class _HomeWithRouteRestoreState extends State<_HomeWithRouteRestore> {
   @override
   void initState() {
     super.initState();
-    getLastRoute().then((name) {
-      if (!mounted) return;
-      setState(() {
-        _routeToShow = (name != null && name.isNotEmpty && name != 'home')
-            ? name
-            : 'home';
-      });
+    _loadRoute();
+  }
+
+  Future<void> _loadRoute() async {
+    String? name = await getInitialRoute();
+    name ??= await getLastRoute();
+    if (!mounted) return;
+    setState(() {
+      _routeToShow = (name != null && name.isNotEmpty && name != 'home')
+          ? name
+          : 'home';
     });
   }
 

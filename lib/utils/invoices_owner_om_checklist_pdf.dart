@@ -21,6 +21,7 @@ Future<void> shareInvoicesOwnerOmChecklistPdf({
   required Map<String, InvoicesOwnerOmChecklistEntry> checklist,
   List<InvoicesOwnerActionModel> actions = const [],
   int? invoiceId,
+  String? verifyToken,
 }) async {
   final fontBase = await PdfGoogleFonts.tajawalRegular();
   final fontBold = await PdfGoogleFonts.tajawalBold();
@@ -44,6 +45,11 @@ Future<void> shareInvoicesOwnerOmChecklistPdf({
   const pageMargin = 28.0;
   final contentWidth = PdfPageFormat.a4.width - (pageMargin * 2);
 
+  String? verifyUrl;
+  if (verifyToken != null && verifyToken.trim().isNotEmpty) {
+    verifyUrl = 'https://wood-more-dtnp.onrender.com/#/verify/$verifyToken';
+  }
+
   final doc = pw.Document();
   doc.addPage(
     pw.Page(
@@ -55,36 +61,84 @@ Future<void> shareInvoicesOwnerOmChecklistPdf({
         return pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
-            if (logoImage != null)
-              pw.Center(
-                child: pw.Container(
-                  height: 52,
-                  margin: const pw.EdgeInsets.only(bottom: 10),
-                  child: pw.Image(logoImage, fit: pw.BoxFit.contain),
+            pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.center,
+                    children: [
+                      if (logoImage != null)
+                        pw.Container(
+                          height: 52,
+                          margin: const pw.EdgeInsets.only(bottom: 10),
+                          child: pw.Image(logoImage, fit: pw.BoxFit.contain),
+                        ),
+                      pw.Text(
+                        '(Invoices Checklist)',
+                        style: pw.TextStyle(
+                          fontSize: 14,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _brandGreen,
+                        ),
+                      ),
+                      pw.SizedBox(height: 8),
+                      pw.Text(
+                        projectLabel,
+                        textAlign: pw.TextAlign.center,
+                        style: pw.TextStyle(
+                          fontSize: 12,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _brandGreenMid,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            pw.Center(
-              child: pw.Text(
-                '(Invoices Checklist)',
-                style: pw.TextStyle(
-                  fontSize: 14,
-                  fontWeight: pw.FontWeight.bold,
-                  color: _brandGreen,
-                ),
-              ),
-            ),
-            pw.SizedBox(height: 8),
-            pw.Align(
-              alignment: pw.Alignment.centerRight,
-              child: pw.Text(
-                projectLabel,
-                textAlign: pw.TextAlign.right,
-                style: pw.TextStyle(
-                  fontSize: 12,
-                  fontWeight: pw.FontWeight.bold,
-                  color: _brandGreenMid,
-                ),
-              ),
+                if (verifyUrl != null) ...[
+                  pw.SizedBox(width: 10),
+                  pw.Column(
+                    children: [
+                      pw.BarcodeWidget(
+                        barcode: pw.Barcode.qrCode(),
+                        data: verifyUrl,
+                        width: 72,
+                        height: 72,
+                      ),
+                      pw.SizedBox(height: 2),
+                      pw.Container(
+                        padding: const pw.EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
+                        decoration: pw.BoxDecoration(
+                          color: _brandGreenLight,
+                          borderRadius: pw.BorderRadius.circular(3),
+                        ),
+                        child: pw.Row(
+                          mainAxisSize: pw.MainAxisSize.min,
+                          children: [
+                            pw.Icon(
+                              const pw.IconData(0xe86c),
+                              size: 10,
+                              color: const PdfColor.fromInt(0xFF1976D2),
+                            ),
+                            pw.SizedBox(width: 2),
+                            pw.Text(
+                              'معتمد',
+                              style: pw.TextStyle(
+                                fontSize: 8,
+                                fontWeight: pw.FontWeight.bold,
+                                color: _brandGreen,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
             ),
             pw.SizedBox(height: 14),
             pw.Expanded(
