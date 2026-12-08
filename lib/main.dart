@@ -11,7 +11,6 @@ import 'services/api_storage_service.dart';
 import 'services/auth_persistence.dart';
 import 'services/local_cache_service.dart';
 import 'services/route_persistence.dart';
-export 'services/route_persistence.dart' show getInitialRoute;
 import 'core/route_observer.dart';
 import 'services/route_restore.dart';
 import 'services/storage_service.dart';
