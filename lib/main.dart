@@ -11,6 +11,7 @@ import 'services/api_storage_service.dart';
 import 'services/auth_persistence.dart';
 import 'services/local_cache_service.dart';
 import 'services/route_persistence.dart';
+export 'services/route_persistence.dart' show getInitialRoute;
 import 'core/route_observer.dart';
 import 'services/route_restore.dart';
 import 'services/storage_service.dart';
@@ -124,13 +125,17 @@ class _HomeWithRouteRestoreState extends State<_HomeWithRouteRestore> {
   @override
   void initState() {
     super.initState();
-    getLastRoute().then((name) {
-      if (!mounted) return;
-      setState(() {
-        _routeToShow = (name != null && name.isNotEmpty && name != 'home')
-            ? name
-            : 'home';
-      });
+    _loadRoute();
+  }
+
+  Future<void> _loadRoute() async {
+    String? name = await getInitialRoute();
+    name ??= await getLastRoute();
+    if (!mounted) return;
+    setState(() {
+      _routeToShow = (name != null && name.isNotEmpty && name != 'home')
+          ? name
+          : 'home';
     });
   }
 

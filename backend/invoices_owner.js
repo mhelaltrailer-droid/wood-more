@@ -133,6 +133,15 @@ async function ensureInvoicesOwnerTables(pool) {
          ON invoices_owner (extract_number)
          WHERE extract_number IS NOT NULL AND extract_number <> ''`,
       );
+      await pool.query(
+        `ALTER TABLE invoices_owner
+         ADD COLUMN IF NOT EXISTS verify_token TEXT`,
+      );
+      await pool.query(
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_owner_verify_token
+         ON invoices_owner (verify_token)
+         WHERE verify_token IS NOT NULL`,
+      );
     } catch (e) {
       console.warn('ensureInvoicesOwnerTables om_checklist_json:', e.message);
     }
@@ -699,6 +708,28 @@ function ioAsBool(value) {
   return value === true || value === 1 || value === '1' || value === 'true';
 }
 
+/** Generate a random 32-character verification token (URL-safe). */
+function ioGenerateVerifyToken() {
+  return crypto.randomBytes(24).toString('base64url');
+}
+
+/** Ensure invoice has a verify_token; create if missing (lazy backfill). */
+async function ioEnsureVerifyToken(pool, invoiceId) {
+  const r = await pool.query(
+    `SELECT verify_token FROM invoices_owner WHERE id = $1`,
+    [invoiceId],
+  );
+  if (r.rows.length === 0) return null;
+  const existing = r.rows[0].verify_token;
+  if (existing && existing.trim() !== '') return existing;
+  const token = ioGenerateVerifyToken();
+  await pool.query(
+    `UPDATE invoices_owner SET verify_token = $1 WHERE id = $2`,
+    [token, invoiceId],
+  );
+  return token;
+}
+
 /** سجل التداول: المسؤول الأساسي + مدير العمليات + المكتب الفني. */
 function ioCanViewActivityLog(user) {
   if (!user) return false;
@@ -1026,15 +1057,21 @@ function ioMapRow(row, attachments = [], actions = []) {
     updated_at: row.updated_at,
     approved_at: row.approved_at || null,
     om_checklist: ioParseOmChecklistJson(row.om_checklist_json),
+    verify_token: row.verify_token || null,
     attachments,
     actions,
   };
 }
 
-async function ioLoadDetail(pool, invoiceId) {
+async function ioLoadDetail(pool, invoiceId, ensureToken = false) {
   const r = await pool.query('SELECT * FROM invoices_owner WHERE id = $1', [invoiceId]);
   if (r.rows.length === 0) return null;
-  const row = r.rows[0];
+  let row = r.rows[0];
+  if (ensureToken && (!row.verify_token || row.verify_token.trim() === '')) {
+    await ioEnsureVerifyToken(pool, invoiceId);
+    const r2 = await pool.query('SELECT * FROM invoices_owner WHERE id = $1', [invoiceId]);
+    if (r2.rows.length > 0) row = r2.rows[0];
+  }
   const att = await pool.query(
     `SELECT id, file_name, mime_type, size_bytes, created_at
      FROM invoices_owner_attachments WHERE invoice_id = $1 ORDER BY id`,
@@ -1230,6 +1267,64 @@ function ioPendingStatusForRole(role) {
 
 function registerInvoicesOwnerRoutes(app, pool, deps) {
   const { runNotificationSafely } = deps;
+
+  app.get('/invoices-owner/verify/:token', async (req, res) => {
+    try {
+      const token = String(req.params.token || '').trim();
+      const userId = parseInt(String(req.query.userId || ''), 10);
+      if (!token) return res.status(400).json({ error: 'token required' });
+      if (Number.isNaN(userId)) return res.status(400).json({ error: 'userId required' });
+      const user = await ioGetUser(pool, userId, req);
+      if (!user || !ioCanAccessModule(user)) {
+        return res.status(403).json({ error: 'forbidden' });
+      }
+      const r = await pool.query(
+        `SELECT id, project_id, project_name, extract_number, status, created_at, updated_at, approved_at
+         FROM invoices_owner WHERE verify_token = $1`,
+        [token],
+      );
+      if (r.rows.length === 0) {
+        return res.status(404).json({ error: 'not found' });
+      }
+      const row = r.rows[0];
+      const act = await pool.query(
+        `SELECT * FROM invoices_owner_actions WHERE invoice_id = $1 ORDER BY created_at ASC, id ASC`,
+        [row.id],
+      );
+      const primaryAdminUserId = await ioPrimaryAdminUserId(pool);
+      const pathActions = act.rows.filter((a) =>
+        ioActionVisibleOnInvoicePath(a, primaryAdminUserId),
+      );
+      const chain = await ioLoadCirculationChain(pool);
+      let currentWaitingOn = null;
+      if (String(row.status) !== IO_STATUS.APPROVED && String(row.status) !== IO_STATUS.RETURNED_CREATOR) {
+        const step = chain.find((s) => s.status === row.status);
+        if (step) currentWaitingOn = step.name;
+      }
+      res.json({
+        id: parseInt(row.id, 10),
+        project_id: row.project_id != null ? parseInt(row.project_id, 10) : null,
+        project_name: row.project_name || '',
+        extract_number: row.extract_number ? String(row.extract_number) : null,
+        status: row.status,
+        is_fully_approved: row.status === IO_STATUS.APPROVED,
+        current_waiting_on: currentWaitingOn,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        approved_at: row.approved_at || null,
+        path_actions: pathActions.map((a) => ({
+          id: parseInt(a.id, 10),
+          actor_user_id: parseInt(a.actor_user_id, 10),
+          actor_user_name: a.actor_user_name,
+          action: a.action,
+          comment: a.comment,
+          created_at: a.created_at,
+        })),
+      });
+    } catch (e) {
+      res.status(500).json({ error: String(e.message) });
+    }
+  });
 
   app.get('/invoices-owner/chain', async (req, res) => {
     try {
@@ -1726,7 +1821,7 @@ function registerInvoicesOwnerRoutes(app, pool, deps) {
       const id = parseInt(String(req.params.id || ''), 10);
       const userId = parseInt(String(req.query.userId || ''), 10);
       if (Number.isNaN(id)) return res.status(400).json({ error: 'invalid id' });
-      const detail = await ioLoadDetail(pool, id);
+      const detail = await ioLoadDetail(pool, id, true);
       if (!detail) return res.status(404).json({ error: 'not found' });
       if (!Number.isNaN(userId)) {
         const user = await ioGetUser(pool, userId, req);

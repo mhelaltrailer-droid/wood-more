@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../core/invoices_owner_constants.dart';
 import '../models/invoices_owner_model.dart';
@@ -16,6 +17,7 @@ import '../utils/invoices_owner_new_pdf.dart';
 import '../utils/invoices_owner_om_checklist_pdf.dart';
 import 'invoices_owner_form_screen.dart';
 import 'invoices_owner_prepare_attachment_screen.dart';
+import 'invoices_owner_verify_screen.dart';
 
 String _invoicesOwnerErrorText(Object error) {
   final text = '$error';
@@ -289,6 +291,7 @@ class _InvoicesOwnerDetailScreenState extends State<InvoicesOwnerDetailScreen> {
         checklist: invoice.omChecklist,
         actions: invoice.pathActions,
         invoiceId: invoice.id,
+        verifyToken: invoice.verifyToken,
       );
     } catch (e) {
       if (!mounted) return;
@@ -739,6 +742,107 @@ class _InvoicesOwnerDetailScreenState extends State<InvoicesOwnerDetailScreen> {
     );
   }
 
+  String _buildVerifyUrl(String? token) {
+    if (token == null || token.trim().isEmpty) return '';
+    return 'https://wood-more-dtnp.onrender.com/#/verify/$token';
+  }
+
+  void _showQrCodeDialog(String url) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'رمز QR للتحقق',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+              ),
+              const SizedBox(height: 16),
+              QrImageView(
+                data: url,
+                version: QrVersions.auto,
+                size: 280,
+              ),
+              const SizedBox(height: 16),
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('إغلاق'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTimelineCard(InvoicesOwnerModel d) {
+    final hasToken = d.verifyToken != null && d.verifyToken!.trim().isNotEmpty;
+    final verifyUrl = hasToken ? _buildVerifyUrl(d.verifyToken) : '';
+    final isFullyApproved = d.status == invoicesOwnerStatusApproved;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'مسار المستخلص',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                ),
+                if (hasToken)
+                  InkWell(
+                    onTap: () => _showQrCodeDialog(verifyUrl),
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: const Color(0xFF1B5E20)),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: QrImageView(
+                        data: verifyUrl,
+                        version: QrVersions.auto,
+                        size: 60,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            if (isFullyApproved) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.verified,
+                    color: Color(0xFF1976D2),
+                    size: 20,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'معتمد نهائياً',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey.shade800,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 12),
+            InvoicesOwnerTimeline(actions: d.pathActions),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _chainDropdown({
     required String label,
     required int? value,
@@ -962,7 +1066,7 @@ class _InvoicesOwnerDetailScreenState extends State<InvoicesOwnerDetailScreen> {
           ],
         ],
         const SizedBox(height: 16),
-        InvoicesOwnerTimeline(actions: d.pathActions),
+        _buildTimelineCard(d),
         if (canEdit) ...[
           const SizedBox(height: 16),
           FilledButton.icon(

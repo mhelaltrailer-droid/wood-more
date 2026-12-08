@@ -3308,6 +3308,18 @@ class ApiStorageService {
     );
   }
 
+  Future<InvoicesOwnerVerifyData> verifyInvoicesOwner(
+    String token, {
+    required int userId,
+  }) async {
+    final path = 'invoices-owner/verify/${Uri.encodeComponent(token)}?userId=$userId';
+    final r = await _httpGet(Uri.parse(_path(path)));
+    if (r.statusCode >= 400) throw _apiHttpException(r, path: path);
+    return InvoicesOwnerVerifyData.fromMap(
+      Map<String, dynamic>.from(jsonDecode(r.body) as Map),
+    );
+  }
+
   Future<Map<String, String>> getInvoicesOwnerAttachmentData({
     required int invoiceId,
     required int attachmentId,

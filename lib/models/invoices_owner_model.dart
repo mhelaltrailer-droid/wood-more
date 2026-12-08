@@ -264,6 +264,8 @@ class InvoicesOwnerModel {
   final bool collected;
   /// قائمة مراجعة OM المحفوظة مع الاعتماد النهائي (✓ + ملاحظة البند).
   final Map<String, InvoicesOwnerOmChecklistEntry> omChecklist;
+  /// Token للتحقق من المستخلص عبر QR (يُولّد تلقائياً عند أول عرض).
+  final String? verifyToken;
   final List<InvoicesOwnerAttachmentModel> attachments;
   final List<InvoicesOwnerActionModel> actions;
 
@@ -287,6 +289,7 @@ class InvoicesOwnerModel {
     this.clientReplied = false,
     this.collected = false,
     this.omChecklist = const {},
+    this.verifyToken,
     this.attachments = const [],
     this.actions = const [],
   });
@@ -362,6 +365,7 @@ class InvoicesOwnerModel {
       clientReplied: _asBool(map['client_replied'] ?? map['clientReplied']),
       collected: _asBool(map['collected']),
       omChecklist: omChecklistParsed,
+      verifyToken: _optionalText(map['verify_token'] ?? map['verifyToken']),
       attachments: attachmentsRaw is List
           ? attachmentsRaw
               .map(
@@ -428,6 +432,88 @@ class InvoicesOwnerChainMember {
       status: (map['status'] ?? '').toString(),
       label: (map['label'] ?? map['name'] ?? '').toString(),
     );
+  }
+}
+
+class InvoicesOwnerVerifyData {
+  final int id;
+  final int? projectId;
+  final String projectName;
+  final String? extractNumber;
+  final String status;
+  final bool isFullyApproved;
+  final String? currentWaitingOn;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? approvedAt;
+  final List<InvoicesOwnerActionModel> pathActions;
+
+  const InvoicesOwnerVerifyData({
+    required this.id,
+    this.projectId,
+    required this.projectName,
+    this.extractNumber,
+    required this.status,
+    required this.isFullyApproved,
+    this.currentWaitingOn,
+    required this.createdAt,
+    required this.updatedAt,
+    this.approvedAt,
+    required this.pathActions,
+  });
+
+  factory InvoicesOwnerVerifyData.fromMap(Map<String, dynamic> map) {
+    DateTime parseDate(dynamic v) =>
+        DateTime.tryParse(v?.toString() ?? '') ?? DateTime.now();
+    DateTime? parseDateOrNull(dynamic v) {
+      final s = v?.toString();
+      if (s == null || s.trim().isEmpty) return null;
+      return DateTime.tryParse(s);
+    }
+
+    final actionsRaw = map['path_actions'] ?? map['pathActions'];
+    return InvoicesOwnerVerifyData(
+      id: map['id'] as int,
+      projectId: map['project_id'] as int?,
+      projectName: (map['project_name'] ?? map['projectName'] ?? '').toString(),
+      extractNumber: _optionalText(map['extract_number'] ?? map['extractNumber']),
+      status: (map['status'] ?? '').toString(),
+      isFullyApproved: map['is_fully_approved'] == true || map['isFullyApproved'] == true,
+      currentWaitingOn: _optionalText(map['current_waiting_on'] ?? map['currentWaitingOn']),
+      createdAt: parseDate(map['created_at'] ?? map['createdAt']),
+      updatedAt: parseDate(map['updated_at'] ?? map['updatedAt']),
+      approvedAt: parseDateOrNull(map['approved_at'] ?? map['approvedAt']),
+      pathActions: actionsRaw is List
+          ? actionsRaw
+              .map(
+                (e) => InvoicesOwnerActionModel.fromMap(
+                  Map<String, dynamic>.from(e as Map),
+                ),
+              )
+              .toList()
+          : const [],
+    );
+  }
+
+  String get statusLabelAr {
+    switch (status) {
+      case invoicesOwnerStatusPendingQs:
+        return 'بانتظار QS';
+      case invoicesOwnerStatusPendingTo:
+        return 'بانتظار المكتب الفني';
+      case invoicesOwnerStatusPendingPm:
+        return 'بانتظار Projects Manager';
+      case invoicesOwnerStatusPendingFinance:
+        return 'بانتظار Finance';
+      case invoicesOwnerStatusPendingOm:
+        return 'بانتظار مدير العمليات';
+      case invoicesOwnerStatusReturnedCreator:
+        return 'معاد للمنشئ';
+      case invoicesOwnerStatusApproved:
+        return 'معتمد نهائياً';
+      default:
+        return status;
+    }
   }
 }
 

@@ -40,10 +40,20 @@ import '../screens/contractor_accounts_hub_screen.dart';
 import '../core/cont_invoices_constants.dart';
 import '../screens/admin_invoice_structure_screen.dart';
 import '../core/invoice_structure_constants.dart';
+import '../screens/invoices_owner_verify_screen.dart';
 import 'route_persistence.dart';
 
 /// Build the screen for a given route name (for restore after refresh). Returns null if unknown.
 Widget? getScreenForRoute(String name, UserModel user) {
+  if (name.startsWith('verify/')) {
+    final token = name.substring('verify/'.length);
+    if (token.isNotEmpty) {
+      return InvoicesOwnerVerifyScreen(
+        currentUser: user,
+        verifyToken: token,
+      );
+    }
+  }
   switch (name) {
     case 'attendance':
       return AttendanceScreen(currentUser: user);

@@ -1,0 +1,300 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../models/invoices_owner_model.dart';
+import '../models/user_model.dart';
+import '../services/api_storage_service.dart';
+import '../services/storage_service.dart';
+import '../widgets/invoices_owner_timeline.dart';
+
+class InvoicesOwnerVerifyScreen extends StatefulWidget {
+  final UserModel currentUser;
+  final String verifyToken;
+
+  const InvoicesOwnerVerifyScreen({
+    super.key,
+    required this.currentUser,
+    required this.verifyToken,
+  });
+
+  @override
+  State<InvoicesOwnerVerifyScreen> createState() =>
+      _InvoicesOwnerVerifyScreenState();
+}
+
+class _InvoicesOwnerVerifyScreenState
+    extends State<InvoicesOwnerVerifyScreen> {
+  final _storage = getStorage();
+  InvoicesOwnerVerifyData? _data;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      if (_storage is! ApiStorageService) {
+        throw Exception('Invoices (Owner) يتطلب اتصال API');
+      }
+      final data = await _storage.verifyInvoicesOwner(
+        widget.verifyToken,
+        userId: widget.currentUser.id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _data = data;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '$e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fmt = DateFormat('dd/MM/yyyy HH:mm', 'ar');
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('التحقق من المستخلص'),
+        backgroundColor: const Color(0xFF1B5E20),
+        foregroundColor: Colors.white,
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
+                          size: 64,
+                          color: Colors.red,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          _error!,
+                          style: const TextStyle(color: Colors.red),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : _buildBody(fmt),
+    );
+  }
+
+  Widget _buildBody(DateFormat fmt) {
+    final d = _data!;
+    final projectLabel = d.projectName;
+    final extractLabel = d.extractNumber?.trim() ?? '';
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.verified,
+                      color: Color(0xFF1B5E20),
+                      size: 32,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'مستخلص موثّق',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            projectLabel,
+                            style: const TextStyle(fontSize: 16),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'معلومات المستخلص',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                const SizedBox(height: 12),
+                if (extractLabel.isNotEmpty)
+                  _infoRow('رقم المستخلص:', extractLabel),
+                _infoRow('الحالة:', d.statusLabelAr),
+                _infoRow('تاريخ الإنشاء:', fmt.format(d.createdAt)),
+                _infoRow('آخر تحديث:', fmt.format(d.updatedAt)),
+                if (d.approvedAt != null)
+                  _infoRow('تاريخ الاعتماد النهائي:', fmt.format(d.approvedAt!)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (d.isFullyApproved)
+          Card(
+            color: const Color(0xFFE8F5E9),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.check_circle,
+                    color: Color(0xFF1B5E20),
+                    size: 28,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'معتمد نهائياً',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: Color(0xFF1B5E20),
+                          ),
+                        ),
+                        if (d.approvedAt != null)
+                          Text(
+                            'تم الاعتماد في ${fmt.format(d.approvedAt!)}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Colors.grey.shade700,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          Card(
+            color: Colors.orange.shade50,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.pending_actions,
+                    color: Colors.orange,
+                    size: 28,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'جاري الاعتماد',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                          ),
+                        ),
+                        if (d.currentWaitingOn != null)
+                          Text(
+                            'في انتظار: ${d.currentWaitingOn}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Colors.grey.shade700,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        const SizedBox(height: 16),
+        const Text(
+          'مسار الاعتماد',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
+        const SizedBox(height: 8),
+        if (d.pathActions.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'لا يوجد مسار بعد',
+                style: TextStyle(color: Colors.grey.shade600),
+              ),
+            ),
+          )
+        else
+          InvoicesOwnerTimeline(actions: d.pathActions),
+      ],
+    );
+  }
+
+  Widget _infoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 140,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                color: Colors.black87,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(color: Colors.grey.shade800),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
