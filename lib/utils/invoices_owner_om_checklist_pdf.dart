@@ -353,11 +353,11 @@ pw.Widget _verifiedBadgeIcon() {
         canvas
           ..setStrokeColor(PdfColors.white)
           ..setLineWidth(1.6)
-          ..setLineCap(pw.StrokeCap.round)
-          ..setLineJoin(pw.StrokeJoin.round)
+          ..setLineCap(PdfLineCap.round)
+          ..setLineJoin(PdfLineJoin.round)
           ..moveTo(size.x * 0.25, size.y * 0.50)
-          ..lineTo(size.x * 0.42, size.y * 0.68)
-          ..lineTo(size.x * 0.75, size.y * 0.32)
+          ..lineTo(size.x * 0.42, size.y * 0.32)
+          ..lineTo(size.x * 0.75, size.y * 0.68)
           ..strokePath();
       },
     ),
