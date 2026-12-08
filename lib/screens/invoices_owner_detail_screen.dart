@@ -747,6 +747,13 @@ class _InvoicesOwnerDetailScreenState extends State<InvoicesOwnerDetailScreen> {
     return 'https://wood-more-dtnp.onrender.com/#/verify/$token';
   }
 
+  Widget _buildVerifiedBadgeIcon() {
+    return CustomPaint(
+      size: const Size(14, 14),
+      painter: _VerifiedBadgePainter(),
+    );
+  }
+
   void _showQrCodeDialog(String url) {
     showDialog(
       context: context,
@@ -800,17 +807,39 @@ class _InvoicesOwnerDetailScreenState extends State<InvoicesOwnerDetailScreen> {
                 if (hasToken)
                   InkWell(
                     onTap: () => _showQrCodeDialog(verifyUrl),
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: const Color(0xFF1B5E20)),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: QrImageView(
-                        data: verifyUrl,
-                        version: QrVersions.auto,
-                        size: 60,
-                      ),
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: const Color(0xFF1B5E20)),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: QrImageView(
+                            data: verifyUrl,
+                            version: QrVersions.auto,
+                            size: 60,
+                          ),
+                        ),
+                        if (isFullyApproved) ...[
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildVerifiedBadgeIcon(),
+                              const SizedBox(width: 4),
+                              const Text(
+                                'معتمد',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF1877F2),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
                     ),
                   ),
               ],
@@ -1177,4 +1206,37 @@ class _InvoicesOwnerDetailScreenState extends State<InvoicesOwnerDetailScreen> {
       ],
     );
   }
+}
+
+/// رسام شارة التحقق على طراز Facebook verified: دائرة زرقاء مع علامة ✓ بيضاء.
+class _VerifiedBadgePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFF1877F2)
+      ..style = PaintingStyle.fill;
+    
+    canvas.drawCircle(
+      Offset(size.width / 2, size.height / 2),
+      size.width / 2,
+      paint,
+    );
+    
+    final checkPaint = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    
+    final checkPath = Path()
+      ..moveTo(size.width * 0.25, size.height * 0.50)
+      ..lineTo(size.width * 0.42, size.height * 0.68)
+      ..lineTo(size.width * 0.75, size.height * 0.32);
+    
+    canvas.drawPath(checkPath, checkPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

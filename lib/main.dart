@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:app_links/app_links.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -7,6 +10,7 @@ import 'models/user_model.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/animated_logo_splash_screen.dart';
+import 'screens/invoices_owner_verify_screen.dart';
 import 'services/api_storage_service.dart';
 import 'services/auth_persistence.dart';
 import 'services/local_cache_service.dart';
@@ -16,6 +20,8 @@ import 'services/route_restore.dart';
 import 'services/storage_service.dart';
 import 'services/system_lock_service.dart';
 import 'widgets/system_lock_watch.dart';
+
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 void main() async {
   // تأكد من إضافة هذين السطرين قبل runApp
@@ -35,6 +41,92 @@ void main() async {
   await initStorage();
 
   runApp(const WoodAndMoreApp());
+  _initAppLinks();
+}
+
+void _initAppLinks() async {
+  final appLinks = AppLinks();
+  
+  // Handle links when app is already running
+  appLinks.uriLinkStream.listen((uri) {
+    _handleIncomingLink(uri);
+  }, onError: (err) {
+    debugPrint('App Links error: $err');
+  });
+
+  // Handle initial link when app starts from a link (cold start)
+  try {
+    final uri = await appLinks.getInitialLink();
+    if (uri != null) {
+      // Delay to ensure navigation is ready
+      Future.delayed(const Duration(milliseconds: 500), () {
+        _handleIncomingLink(uri);
+      });
+    }
+  } catch (e) {
+    debugPrint('Failed to get initial link: $e');
+  }
+}
+
+void _handleIncomingLink(Uri uri) {
+  debugPrint('Received app link: $uri');
+  
+  // Parse token from fragment (#/verify/<token>) or path (/verify/<token>)
+  String? token;
+  
+  if (uri.fragment.isNotEmpty) {
+    // Handle #/verify/<token>
+    final fragment = uri.fragment;
+    if (fragment.startsWith('/verify/')) {
+      token = fragment.substring('/verify/'.length);
+    } else if (fragment.startsWith('verify/')) {
+      token = fragment.substring('verify/'.length);
+    }
+  } else if (uri.path.isNotEmpty) {
+    // Handle /verify/<token>
+    final path = uri.path;
+    if (path.startsWith('/verify/')) {
+      token = path.substring('/verify/'.length);
+    }
+  }
+  
+  if (token == null || token.isEmpty) {
+    debugPrint('Invalid verify URL: no token found');
+    return;
+  }
+  
+  debugPrint('Parsed verify token: $token');
+  
+  // Navigate to verify screen
+  _navigateToVerify(token);
+}
+
+void _navigateToVerify(String token) async {
+  final context = navigatorKey.currentContext;
+  if (context == null) {
+    debugPrint('Navigator context not ready yet');
+    return;
+  }
+  
+  // Check if user is logged in
+  final user = await getStoredUser();
+  if (user == null) {
+    debugPrint('User not logged in, need to show login first');
+    // Save the token to navigate after login
+    await saveLastRoute('verify/$token');
+    return;
+  }
+  
+  // Navigate to verify screen
+  if (!context.mounted) return;
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => InvoicesOwnerVerifyScreen(
+        currentUser: user,
+        verifyToken: token,
+      ),
+    ),
+  );
 }
 
 class WoodAndMoreApp extends StatelessWidget {
@@ -46,6 +138,7 @@ class WoodAndMoreApp extends StatelessWidget {
       title: 'Wood & More',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.theme,
+      navigatorKey: navigatorKey,
       navigatorObservers: [RouteObserverProvider.routeObserver],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
