@@ -105,35 +105,21 @@ Future<void> shareInvoicesOwnerOmChecklistPdf({
                         width: 72,
                         height: 72,
                       ),
-                      pw.SizedBox(height: 2),
-                      pw.Container(
-                        padding: const pw.EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 2,
-                        ),
-                        decoration: pw.BoxDecoration(
-                          color: _brandGreenLight,
-                          borderRadius: pw.BorderRadius.circular(3),
-                        ),
-                        child: pw.Row(
-                          mainAxisSize: pw.MainAxisSize.min,
-                          children: [
-                            pw.Icon(
-                              const pw.IconData(0xe86c),
-                              size: 10,
-                              color: const PdfColor.fromInt(0xFF1976D2),
+                      pw.SizedBox(height: 4),
+                      pw.Row(
+                        mainAxisSize: pw.MainAxisSize.min,
+                        children: [
+                          _verifiedBadgeIcon(),
+                          pw.SizedBox(width: 4),
+                          pw.Text(
+                            'معتمد',
+                            style: pw.TextStyle(
+                              fontSize: 9,
+                              fontWeight: pw.FontWeight.bold,
+                              color: const PdfColor.fromInt(0xFF1877F2),
                             ),
-                            pw.SizedBox(width: 2),
-                            pw.Text(
-                              'معتمد',
-                              style: pw.TextStyle(
-                                fontSize: 8,
-                                fontWeight: pw.FontWeight.bold,
-                                color: _brandGreen,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -348,6 +334,32 @@ pw.Widget _bodyCell(String text, {bool center = false}) {
         fontStyle: pw.FontStyle.italic,
         color: PdfColors.black,
       ),
+    ),
+  );
+}
+
+/// رمز التحقق على طراز Facebook verified: دائرة زرقاء مع علامة ✓ بيضاء مرسومة كمسار.
+pw.Widget _verifiedBadgeIcon() {
+  return pw.Container(
+    width: 14,
+    height: 14,
+    decoration: const pw.BoxDecoration(
+      color: PdfColor.fromInt(0xFF1877F2),
+      shape: pw.BoxShape.circle,
+    ),
+    child: pw.CustomPaint(
+      size: const PdfPoint(14, 14),
+      painter: (canvas, size) {
+        canvas
+          ..setStrokeColor(PdfColors.white)
+          ..setLineWidth(1.6)
+          ..setLineCap(pw.StrokeCap.round)
+          ..setLineJoin(pw.StrokeJoin.round)
+          ..moveTo(size.x * 0.25, size.y * 0.50)
+          ..lineTo(size.x * 0.42, size.y * 0.68)
+          ..lineTo(size.x * 0.75, size.y * 0.32)
+          ..strokePath();
+      },
     ),
   );
 }
