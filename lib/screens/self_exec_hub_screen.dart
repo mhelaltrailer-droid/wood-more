@@ -4,6 +4,8 @@ import '../models/user_model.dart';
 import '../services/route_persistence.dart';
 import '../services/route_restore.dart';
 import 'home_screen.dart';
+import 'self_today_plan_screen.dart';
+import 'self_tomorrow_plan_screen.dart';
 import 'self_workers_screen.dart';
 
 /// محور إدارة الذاتي: العمالة + خطط اليوم/الغد (الذاتي).
@@ -25,17 +27,17 @@ class SelfExecHubScreen extends StatelessWidget {
       id: 'self_tomorrow_plan',
       routeName: 'self-tomorrow-plan',
       title: 'خطة عمل الغد (الذاتي)',
-      subtitle: 'قريبًا',
+      subtitle: 'إنشاء خطط الذاتي ليوم التنفيذ',
       icon: Icons.event_note_outlined,
-      enabled: false,
+      enabled: true,
     ),
     _SelfExecChild(
       id: 'self_today_plan',
       routeName: 'self-today-plan',
       title: 'خطة عمل اليوم (الذاتي)',
-      subtitle: 'قريبًا',
+      subtitle: 'تأكيد وتنفيذ خطط الذاتي لليوم',
       icon: Icons.today_outlined,
-      enabled: false,
+      enabled: true,
     ),
   ];
 
@@ -80,12 +82,14 @@ class SelfExecHubScreen extends StatelessWidget {
   }
 
   Future<void> _openChild(BuildContext context, _SelfExecChild child) async {
-    if (child.id != 'self_workers') return;
-    await pushAndSaveRoute(
-      context,
-      child.routeName,
-      SelfWorkersScreen(currentUser: currentUser),
-    );
+    final Widget? screen = switch (child.id) {
+      'self_workers' => SelfWorkersScreen(currentUser: currentUser),
+      'self_tomorrow_plan' => SelfTomorrowPlanScreen(currentUser: currentUser),
+      'self_today_plan' => SelfTodayPlanScreen(currentUser: currentUser),
+      _ => null,
+    };
+    if (screen == null) return;
+    await pushAndSaveRoute(context, child.routeName, screen);
   }
 }
 
