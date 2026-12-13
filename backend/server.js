@@ -58,6 +58,14 @@ const {
   applyViewAsToUser,
   primaryAdminPowersActive,
 } = require('./view_as');
+const {
+  ensureUserSessionsTable,
+  createSession,
+  revokeUserSessions,
+  revokeToken,
+  callerUserId,
+  createAuthMiddleware,
+} = require('./auth_tokens');
 
 const app = express();
 app.use(cors());
@@ -1532,6 +1540,9 @@ async function purgeChildAttachmentsR2(pool, childTable, recordId) {
 
 
 function _extractUserContext(req) {
+  if (req.authUser) {
+    return { userId: req.authUser.id, userName: req.authUser.name || null, userEmail: req.authUser.emailNorm };
+  }
   const body = req.body || {};
   const query = req.query || {};
   const userIdRaw = body.userId ?? body.user_id ?? query.userId ?? query.user_id;
@@ -1868,6 +1879,9 @@ app.use(async (req, res, next) => {
   }
 });
 
+// Token auth: يحدد req.authUser من Authorization: Bearer (بعد جاهزية الـ DB).
+app.use(createAuthMiddleware(pool));
+
 // One-time migration: add password column if missing (e.g. Docker volume created before it existed)
 async function ensurePasswordColumn() {
   try {
@@ -1917,6 +1931,7 @@ async function readSystemLocked() {
 
 /** هل الطلب من المسؤول الأساسي المسموح له بالعمل أثناء System Lock؟ */
 async function isSystemLockBypassRequest(req) {
+  if (req.authUser) return req.authUser.emailNorm === PRIMARY_APP_ADMIN_EMAIL;
   const emails = [
     req.body?.requesterEmail,
     req.query?.requesterEmail,
@@ -2801,7 +2816,25 @@ app.post('/auth/login', async (req, res) => {
     if (!row) return res.status(401).json(null);
     const stored = (row.password || '0000').trim();
     if (stored !== pwd) return res.status(401).json(null);
-    res.json({ id: parseInt(row.id), name: row.name, email: row.email, role: row.role });
+    const out = { id: parseInt(row.id), name: row.name, email: row.email, role: row.role };
+    try {
+      const session = await createSession(pool, out.id);
+      out.token = session.token;
+      out.tokenExpiresAt = session.expiresAt.toISOString();
+    } catch (e) {
+      // لا نكسر تسجيل الدخول للنسخ القديمة لو فشل إنشاء الجلسة.
+      console.warn('[auth] createSession failed:', e && e.message ? e.message : e);
+    }
+    res.json(out);
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+app.post('/auth/logout', async (req, res) => {
+  try {
+    if (req.authToken) await revokeToken(pool, req.authToken);
+    res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: String(e.message) });
   }
@@ -2818,7 +2851,7 @@ app.get('/system-lock', async (req, res) => {
 
 app.put('/system-lock', async (req, res) => {
   try {
-    const requesterEmail = String(req.body?.requesterEmail || '').trim().toLowerCase();
+    const requesterEmail = req.authUser ? req.authUser.emailNorm : '';
     if (requesterEmail !== PRIMARY_APP_ADMIN_EMAIL) {
       return res.status(403).json({ error: 'forbidden' });
     }
@@ -2905,7 +2938,7 @@ app.put('/home-icons-visibility/:role', async (req, res) => {
     const allowedRoles = new Set(['site_engineer', 'site_engineer_manager', 'projects_manager', 'general_supervisor', 'operation_manager', 'app_admin', 'sub_admin', 'accountant', 'document_controller', 'technical_office', 'top_management', 'op_coordinator', 'qs', 'finance', 'purchaser']);
     if (!allowedRoles.has(role)) return res.status(400).json({ error: 'invalid role' });
 
-    const requesterEmail = String(req.body?.requesterEmail || '').trim().toLowerCase();
+    const requesterEmail = req.authUser ? req.authUser.emailNorm : '';
     if (requesterEmail !== 'mouhammed.helal@gmail.com') {
       return res.status(403).json({ error: 'forbidden' });
     }
@@ -2973,6 +3006,7 @@ app.get('/users/site-engineers', async (req, res) => {
 
 app.post('/users', async (req, res) => {
   try {
+    if (!req.authUser) return res.status(401).json({ error: 'update_required' });
     const { name, email, role, password } = req.body;
     const pwd = (password != null && String(password).trim() !== '') ? String(password).trim() : '0000';
     const r = await pool.query(
@@ -2987,7 +3021,8 @@ app.post('/users', async (req, res) => {
 
 app.put('/users/:id', async (req, res) => {
   try {
-    const requesterEmail = String(req.body?.requesterEmail || '').trim().toLowerCase();
+    if (!req.authUser) return res.status(401).json({ error: 'update_required' });
+    const requesterEmail = req.authUser.emailNorm;
     const target = await pool.query('SELECT email FROM users WHERE id = $1', [req.params.id]);
     if (target.rows.length === 0) return res.status(404).json({ error: 'not found' });
     const targetEmail = String(target.rows[0].email || '').trim().toLowerCase();
@@ -3009,6 +3044,18 @@ app.put('/users/:id', async (req, res) => {
     }
     params.push(req.params.id);
     await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id = $${i}`, params);
+    if (password != null && String(password).trim() !== '') {
+      // تغيير كلمة السر يطرد المستخدم من كل أجهزته (ما عدا جلسة من غيّرها لنفسه).
+      const targetId = parseInt(req.params.id, 10);
+      if (targetId === req.authUser.id && req.authSessionId) {
+        await pool.query(
+          'UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL',
+          [targetId, req.authSessionId],
+        );
+      } else {
+        await revokeUserSessions(pool, targetId);
+      }
+    }
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: String(e.message) });
@@ -3047,7 +3094,8 @@ async function deleteUserAndDependencies(client, userId) {
 app.delete('/users/:id', async (req, res) => {
   const client = await pool.connect();
   try {
-    const requesterEmail = String(req.query.requesterEmail || req.body?.requesterEmail || '').trim().toLowerCase();
+    if (!req.authUser) return res.status(401).json({ error: 'update_required' });
+    const requesterEmail = req.authUser.emailNorm;
     const userId = parseInt(req.params.id, 10);
     if (Number.isNaN(userId)) return res.status(400).json({ error: 'invalid id' });
     const target = await client.query('SELECT email FROM users WHERE id = $1', [userId]);
@@ -3057,6 +3105,7 @@ app.delete('/users/:id', async (req, res) => {
       return res.status(403).json({ error: 'forbidden_primary_admin' });
     }
     await client.query('BEGIN');
+    await revokeUserSessions(client, userId);
     await deleteUserAndDependencies(client, userId);
     await client.query('DELETE FROM users WHERE id = $1', [userId]);
     await client.query('COMMIT');
@@ -3572,7 +3621,7 @@ app.post('/attendance', async (req, res) => {
 
 app.get('/notifications', async (req, res) => {
   try {
-    const userId = parseInt(String(req.query.userId || ''), 10);
+    const userId = callerUserId(req, req.query.userId);
     if (!Number.isInteger(userId)) {
       return res.status(400).json({ error: 'userId is required' });
     }
@@ -3621,7 +3670,7 @@ app.get('/notifications', async (req, res) => {
 
 app.get('/notifications/unread-count', async (req, res) => {
   try {
-    const userId = parseInt(String(req.query.userId || ''), 10);
+    const userId = callerUserId(req, req.query.userId);
     if (!Number.isInteger(userId)) {
       return res.status(400).json({ error: 'userId is required' });
     }
@@ -3642,7 +3691,7 @@ app.get('/notifications/unread-count', async (req, res) => {
 app.put('/notifications/:id/read', async (req, res) => {
   try {
     const notificationId = parseInt(String(req.params.id || ''), 10);
-    const userId = parseInt(String(req.body?.userId || req.query?.userId || ''), 10);
+    const userId = callerUserId(req, req.body?.userId || req.query?.userId);
     if (!Number.isInteger(notificationId) || !Number.isInteger(userId)) {
       return res.status(400).json({ error: 'notification id and userId are required' });
     }
@@ -3659,7 +3708,7 @@ app.put('/notifications/:id/read', async (req, res) => {
 app.delete('/notifications/:id', async (req, res) => {
   try {
     const notificationId = parseInt(String(req.params.id || ''), 10);
-    const userId = parseInt(String(req.body?.userId || req.query?.userId || ''), 10);
+    const userId = callerUserId(req, req.body?.userId || req.query?.userId);
     if (!Number.isInteger(notificationId) || !Number.isInteger(userId)) {
       return res.status(400).json({ error: 'notification id and userId are required' });
     }
@@ -4913,7 +4962,7 @@ app.get('/custody', async (req, res) => {
 app.delete('/custody/:id', async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
-    const actorId = parseInt(String(req.query.userId || ''), 10);
+    const actorId = callerUserId(req, req.query.userId);
     if (Number.isNaN(id) || Number.isNaN(actorId)) {
       return res.status(400).json({ error: 'id and userId required' });
     }
@@ -6697,7 +6746,7 @@ app.post('/withdrawal-requests', async (req, res) => {
   try {
     const projectId = parseInt(String(req.body?.projectId ?? req.body?.project_id ?? ''), 10);
     const locationId = parseInt(String(req.body?.locationId ?? req.body?.location_id ?? ''), 10);
-    const userId = parseInt(String(req.body?.userId ?? req.body?.user_id ?? ''), 10);
+    const userId = callerUserId(req, req.body?.userId ?? req.body?.user_id);
     const userName = String(req.body?.userName ?? req.body?.user_name ?? '').trim();
     const phase = String(req.body?.phase || 'first_fix').trim().toLowerCase();
     const locationPathLabel = String(req.body?.locationPathLabel ?? req.body?.location_path_label ?? '').trim();
@@ -6843,7 +6892,7 @@ app.get('/withdrawal-requests/open', async (req, res) => {
 
 app.get('/withdrawal-requests/action-count', async (req, res) => {
   try {
-    const userId = parseInt(String(req.query.userId ?? ''), 10);
+    const userId = callerUserId(req, req.query.userId);
     const role = String(req.query.role || '').trim();
     if (Number.isNaN(userId) || !role) return res.status(400).json({ error: 'userId and role required' });
     const u = await pool.query('SELECT role FROM users WHERE id = $1', [userId]);
@@ -6875,7 +6924,7 @@ app.get('/withdrawal-requests/action-count', async (req, res) => {
 
 app.get('/withdrawal-requests/pending-actions', async (req, res) => {
   try {
-    const userId = parseInt(String(req.query.userId ?? ''), 10);
+    const userId = callerUserId(req, req.query.userId);
     const role = String(req.query.role || '').trim();
     if (Number.isNaN(userId) || !role) return res.status(400).json({ error: 'userId and role required' });
     const u = await pool.query('SELECT role FROM users WHERE id = $1', [userId]);
@@ -6937,7 +6986,7 @@ app.get('/withdrawal-requests/:id', async (req, res) => {
 app.put('/withdrawal-requests/:id/respond', async (req, res) => {
   try {
     const id = parseInt(String(req.params.id || ''), 10);
-    const userId = parseInt(String(req.body?.userId ?? req.body?.user_id ?? ''), 10);
+    const userId = callerUserId(req, req.body?.userId ?? req.body?.user_id);
     const decision = String(req.body?.decision || '').trim().toLowerCase();
     const reason = req.body?.reason != null ? String(req.body.reason).trim() : '';
     if (Number.isNaN(id) || Number.isNaN(userId) || (decision !== 'approve' && decision !== 'reject')) {
@@ -7099,7 +7148,7 @@ app.put('/withdrawal-requests/:id/respond', async (req, res) => {
 app.put('/withdrawal-requests/:id/fulfill', async (req, res) => {
   try {
     const id = parseInt(String(req.params.id || ''), 10);
-    const userId = parseInt(String(req.body?.userId ?? req.body?.user_id ?? ''), 10);
+    const userId = callerUserId(req, req.body?.userId ?? req.body?.user_id);
     if (Number.isNaN(id) || Number.isNaN(userId)) return res.status(400).json({ error: 'invalid' });
     const rq = await pool.query('SELECT * FROM withdrawal_requests WHERE id = $1', [id]);
     if (rq.rows.length === 0) return res.status(404).json({ error: 'not found' });
@@ -7145,7 +7194,7 @@ app.get('/reports-sys/check-name', async (req, res) => {
 
 app.get('/reports-sys/pending-count', async (req, res) => {
   try {
-    const userId = parseInt(String(req.query.userId || ''), 10);
+    const userId = callerUserId(req, req.query.userId);
     if (Number.isNaN(userId)) return res.status(400).json({ error: 'userId required' });
     const r = await pool.query(
       `SELECT COUNT(*)::int AS count FROM reports_sys
@@ -7160,7 +7209,7 @@ app.get('/reports-sys/pending-count', async (req, res) => {
 
 app.get('/reports-sys/inbox', async (req, res) => {
   try {
-    const userId = parseInt(String(req.query.userId || ''), 10);
+    const userId = callerUserId(req, req.query.userId);
     const tab = String(req.query.tab || 'pending').trim().toLowerCase();
     const requesterEmail = String(req.query.requesterEmail || '').trim().toLowerCase();
     const searchQ = String(req.query.q || req.query.search || '').trim();
@@ -7287,7 +7336,7 @@ app.get('/reports-sys/:id', async (req, res) => {
 app.delete('/reports-sys/:id', async (req, res) => {
   try {
     const id = parseInt(String(req.params.id || ''), 10);
-    const userId = parseInt(String(req.query.userId || req.body?.userId || ''), 10);
+    const userId = callerUserId(req, req.query.userId || req.body?.userId);
     if (Number.isNaN(id) || Number.isNaN(userId)) {
       return res.status(400).json({ error: 'invalid' });
     }
@@ -8171,7 +8220,7 @@ app.post('/executed-plans', async (req, res) => {
 
 app.get('/executed-plans/pending-sem-fine-actions', async (req, res) => {
   try {
-    const userId = parseInt(String(req.query.userId || ''), 10);
+    const userId = callerUserId(req, req.query.userId);
     if (Number.isNaN(userId)) return res.status(400).json({ error: 'userId required' });
     const u = await pool.query('SELECT role FROM users WHERE id = $1', [userId]);
     if (u.rows.length === 0 || !isSemLikeRole(String(u.rows[0].role))) {
@@ -8729,7 +8778,7 @@ app.get('/postpone-reasons', async (req, res) => {
 
 app.get('/app-release/latest', async (req, res) => {
   try {
-    const userId = parseInt(String(req.query.userId || ''), 10);
+    const userId = callerUserId(req, req.query.userId);
     const r = await pool.query(
       `SELECT id, version_label, version_code, file_name, size_bytes, uploaded_by_email, created_at
        FROM app_releases
@@ -8767,7 +8816,7 @@ app.get('/app-release/latest', async (req, res) => {
 
 app.get('/app-release/download-info', async (req, res) => {
   try {
-    const userId = parseInt(String(req.query.userId || ''), 10);
+    const userId = callerUserId(req, req.query.userId);
     const row = await fetchLatestAppReleaseMeta();
     if (!row) {
       return res.json({ hasRelease: false });
@@ -8800,7 +8849,7 @@ app.get('/app-release/download-info', async (req, res) => {
 
 app.get('/app-release/download-chunk', async (req, res) => {
   try {
-    const userId = parseInt(String(req.query.userId || ''), 10);
+    const userId = callerUserId(req, req.query.userId);
     if (!Number.isInteger(userId)) {
       return res.status(400).json({ error: 'userId is required' });
     }
@@ -8856,7 +8905,7 @@ app.get('/app-release/download-chunk', async (req, res) => {
 
 app.get('/app-release/download', async (req, res) => {
   try {
-    const userId = parseInt(String(req.query.userId || ''), 10);
+    const userId = callerUserId(req, req.query.userId);
     if (!Number.isInteger(userId)) {
       return res.status(400).json({ error: 'userId is required' });
     }
@@ -9626,6 +9675,7 @@ async function ensurePrimaryAdminEmailFix() {
 async function runStartupMigrations() {
   const steps = [
     ensurePasswordColumn,
+    () => ensureUserSessionsTable(pool),
     ensureSystemLockTable,
     ensureHomeIconsVisibilitySetting,
     ensureUserHomeIconOrderTable,

@@ -302,6 +302,7 @@ async function ciAssigneeUser(pool, userId) {
 }
 
 async function ciGetUser(pool, userId, req) {
+  if (req && req.authUser) userId = req.authUser.id; // هوية التوكن لها الأولوية
   const r = await pool.query(
     'SELECT id, name, email, role FROM users WHERE id = $1',
     [userId],
