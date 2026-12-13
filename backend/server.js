@@ -2217,6 +2217,23 @@ function canWriteSelfWorkers(user) {
   );
 }
 
+/** قراءة خطط الذاتي — نفس أدوار محور الذاتي. */
+function canReadSelfPlans(user) {
+  return canReadSelfWorkers(user);
+}
+
+/** إنشاء/تأكيد/إلغاء خطط الذاتي — المشرف العام فقط. */
+function canCreateOrExecuteSelfPlans(user) {
+  if (!user) return false;
+  return String(user.role || '').trim() === 'general_supervisor';
+}
+
+/** حذف أي خطة وتعديل التنفيذ بعد التأكيد — المسؤول الأساسي بالبريد فقط. */
+function canAdminManageSelfPlans(user, req) {
+  if (!user) return false;
+  return primaryAdminPowersActive(user.email, req);
+}
+
 function mapSelfWorkerRow(row) {
   return {
     id: parseInt(row.id, 10),
@@ -2227,6 +2244,148 @@ function mapSelfWorkerRow(row) {
     createdAt: row.created_at || null,
     updatedAt: row.updated_at || null,
   };
+}
+
+function _parseJsonMaybe(v) {
+  if (v == null) return null;
+  if (typeof v === 'object') return v;
+  try {
+    return JSON.parse(String(v));
+  } catch (_) {
+    return null;
+  }
+}
+
+function _normalizeTimeHHMM(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(s);
+  if (!m) return null;
+  const h = parseInt(m[1], 10);
+  const min = parseInt(m[2], 10);
+  if (!Number.isFinite(h) || !Number.isFinite(min) || h < 0 || h > 23 || min < 0 || min > 59) {
+    return null;
+  }
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+function _timeToMinutes(hhmm) {
+  const n = _normalizeTimeHHMM(hhmm);
+  if (!n) return null;
+  const [h, m] = n.split(':').map((x) => parseInt(x, 10));
+  return h * 60 + m;
+}
+
+function _yyyyMmDd(raw) {
+  const s = String(raw || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  return s;
+}
+
+function mapSelfPlanRow(row, execution) {
+  const plan = {
+    id: parseInt(row.id, 10),
+    workerId: parseInt(row.worker_id, 10),
+    workerName: row.worker_name || null,
+    workerSpecialty: row.worker_specialty || null,
+    projectId: row.project_id == null ? null : parseInt(row.project_id, 10),
+    projectName: row.project_name || null,
+    planDate: row.plan_date
+      ? String(row.plan_date).slice(0, 10)
+      : null,
+    plannedCheckin: row.planned_checkin
+      ? String(row.planned_checkin).slice(0, 5)
+      : null,
+    workLocation: _parseJsonMaybe(row.work_location_json),
+    stages: _parseJsonMaybe(row.stages_json) || [],
+    executedTodaySummary: row.executed_today_summary || null,
+    planDetails: row.plan_details || null,
+    notes: row.notes || null,
+    status: row.status || 'pending',
+    cancelReason: row.cancel_reason || null,
+    createdBy: row.created_by == null ? null : parseInt(row.created_by, 10),
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null,
+    execution: null,
+  };
+  if (execution) {
+    plan.execution = {
+      id: parseInt(execution.id, 10),
+      planId: parseInt(execution.plan_id, 10),
+      actualCheckin: execution.actual_checkin
+        ? String(execution.actual_checkin).slice(0, 5)
+        : null,
+      actualCheckout: execution.actual_checkout
+        ? String(execution.actual_checkout).slice(0, 5)
+        : null,
+      executedSummary: execution.executed_summary || null,
+      editedPlan: _parseJsonMaybe(execution.edited_plan_json),
+      photos: _parseJsonMaybe(execution.photos_json) || [],
+      notes: execution.notes || null,
+      confirmedBy:
+        execution.confirmed_by == null
+          ? null
+          : parseInt(execution.confirmed_by, 10),
+      confirmedAt: execution.confirmed_at || null,
+    };
+  }
+  return plan;
+}
+
+async function loadSelfPlanExecution(planId) {
+  const r = await pool.query(
+    `SELECT id, plan_id, actual_checkin, actual_checkout, executed_summary,
+            edited_plan_json, photos_json, notes, confirmed_by, confirmed_at
+     FROM self_plan_executions
+     WHERE plan_id = $1
+     ORDER BY id DESC
+     LIMIT 1`,
+    [planId],
+  );
+  return r.rows[0] || null;
+}
+
+async function resolveSelfPlanPhotoDataUrls(photos) {
+  const list = Array.isArray(photos) ? photos : [];
+  const out = [];
+  for (const item of list) {
+    if (item == null) continue;
+    if (typeof item === 'string') {
+      const dataUrl = await loadInlineBlobToDataUrl(item);
+      if (dataUrl) out.push({ dataUrl, ref: parseR2Ref(item) ? item : null });
+      continue;
+    }
+    if (typeof item === 'object') {
+      const raw =
+        item.ref ||
+        item.storage_ref ||
+        item.dataUrl ||
+        item.data_url ||
+        item.url ||
+        null;
+      if (!raw) continue;
+      const dataUrl = await loadInlineBlobToDataUrl(
+        typeof raw === 'string' ? raw : JSON.stringify(raw),
+      );
+      out.push({
+        dataUrl: dataUrl || null,
+        fileName: item.fileName || item.file_name || null,
+        mime: item.mime || item.mime_type || null,
+        ref:
+          typeof raw === 'string' && parseR2Ref(raw)
+            ? raw
+            : item.ref || item.storage_ref || null,
+      });
+    }
+  }
+  return out;
+}
+
+async function hydrateSelfPlanPhotos(plan) {
+  if (!plan || !plan.execution) return plan;
+  const photos = plan.execution.photos;
+  plan.execution.photos = await resolveSelfPlanPhotoDataUrls(photos);
+  return plan;
 }
 
 async function ensureHomeIconsVisibilitySetting() {
@@ -4956,6 +5115,683 @@ app.patch('/self-workers/:id/active', async (req, res) => {
     );
     if (!r.rows.length) return res.status(404).json({ error: 'not_found' });
     res.json(mapSelfWorkerRow(r.rows[0]));
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+// ——— Self-execution plans (خطة عمل الغد/اليوم الذاتي) ———
+// لا تُدرج في تقارير المهندسين / التتبع الأسبوعي — جداول منفصلة بالكامل.
+
+app.get('/self-plans', async (req, res) => {
+  try {
+    const actor = await getSelfExecActor(req.query.actorUserId);
+    if (!canReadSelfPlans(actor)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    const date = _yyyyMmDd(req.query.date);
+    const from = _yyyyMmDd(req.query.from);
+    const to = _yyyyMmDd(req.query.to);
+    const params = [];
+    const where = [];
+    if (date) {
+      params.push(date);
+      where.push(`p.plan_date = $${params.length}`);
+    } else if (from || to) {
+      if (from) {
+        params.push(from);
+        where.push(`p.plan_date >= $${params.length}`);
+      }
+      if (to) {
+        params.push(to);
+        where.push(`p.plan_date <= $${params.length}`);
+      }
+    } else {
+      return res.status(400).json({ error: 'date or from/to required' });
+    }
+    const sql = `
+      SELECT p.id, p.worker_id, p.project_id, p.project_name, p.plan_date,
+             p.planned_checkin, p.work_location_json, p.stages_json,
+             p.executed_today_summary, p.plan_details, p.notes, p.status,
+             p.cancel_reason, p.created_by, p.created_at, p.updated_at,
+             w.name AS worker_name, w.specialty AS worker_specialty
+      FROM self_plans p
+      LEFT JOIN self_workers w ON w.id = p.worker_id
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY p.plan_date ASC, p.id ASC
+    `;
+    const r = await pool.query(sql, params);
+    const out = [];
+    for (const row of r.rows) {
+      const exec = await loadSelfPlanExecution(parseInt(row.id, 10));
+      let mapped = mapSelfPlanRow(row, exec);
+      if (String(req.query.includePhotos || '') === '1' ||
+          String(req.query.includePhotos || '').toLowerCase() === 'true') {
+        mapped = await hydrateSelfPlanPhotos(mapped);
+      }
+      out.push(mapped);
+    }
+    res.json(out);
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+app.get('/self-plans/:id', async (req, res) => {
+  try {
+    const actor = await getSelfExecActor(
+      req.query.actorUserId ?? req.body?.actorUserId,
+    );
+    if (!canReadSelfPlans(actor)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    const id = parseInt(String(req.params.id || ''), 10);
+    if (!Number.isFinite(id) || id <= 0) {
+      return res.status(400).json({ error: 'invalid id' });
+    }
+    const r = await pool.query(
+      `SELECT p.id, p.worker_id, p.project_id, p.project_name, p.plan_date,
+              p.planned_checkin, p.work_location_json, p.stages_json,
+              p.executed_today_summary, p.plan_details, p.notes, p.status,
+              p.cancel_reason, p.created_by, p.created_at, p.updated_at,
+              w.name AS worker_name, w.specialty AS worker_specialty
+       FROM self_plans p
+       LEFT JOIN self_workers w ON w.id = p.worker_id
+       WHERE p.id = $1`,
+      [id],
+    );
+    if (!r.rows.length) return res.status(404).json({ error: 'not_found' });
+    const exec = await loadSelfPlanExecution(id);
+    let mapped = mapSelfPlanRow(r.rows[0], exec);
+    mapped = await hydrateSelfPlanPhotos(mapped);
+    res.json(mapped);
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+app.post('/self-plans', async (req, res) => {
+  try {
+    const actor = await getSelfExecActor(req.body?.actorUserId);
+    if (!canCreateOrExecuteSelfPlans(actor)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    const plansRaw = req.body?.plans;
+    if (!Array.isArray(plansRaw) || plansRaw.length === 0) {
+      return res.status(400).json({ error: 'plans array required' });
+    }
+    const now = new Date().toISOString();
+    const created = [];
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      for (const item of plansRaw) {
+        const workerId = parseInt(String(item.workerId ?? item.worker_id ?? ''), 10);
+        if (!Number.isFinite(workerId) || workerId <= 0) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({ error: 'workerId required' });
+        }
+        const wCheck = await client.query(
+          'SELECT id, is_active FROM self_workers WHERE id = $1',
+          [workerId],
+        );
+        if (!wCheck.rows.length) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({ error: 'worker_not_found', workerId });
+        }
+        if (!(wCheck.rows[0].is_active === true || wCheck.rows[0].is_active === 't')) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({ error: 'worker_inactive', workerId });
+        }
+        const planDate = _yyyyMmDd(item.planDate ?? item.plan_date);
+        if (!planDate) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({ error: 'planDate required (YYYY-MM-DD)' });
+        }
+        const plannedCheckin =
+          _normalizeTimeHHMM(item.plannedCheckin ?? item.planned_checkin) ||
+          '09:00';
+        const projectIdRaw = item.projectId ?? item.project_id;
+        let projectId =
+          projectIdRaw == null || projectIdRaw === '' || projectIdRaw === 0
+            ? null
+            : parseInt(String(projectIdRaw), 10);
+        if (projectId != null && (!Number.isFinite(projectId) || projectId <= 0)) {
+          projectId = null;
+        }
+        const projectName = String(item.projectName ?? item.project_name ?? '').trim();
+        if (!projectName) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({ error: 'projectName required' });
+        }
+        const executedTodaySummary = String(
+          item.executedTodaySummary ?? item.executed_today_summary ?? '',
+        ).trim();
+        const planDetails = String(
+          item.planDetails ?? item.plan_details ?? '',
+        ).trim();
+        if (!executedTodaySummary) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({
+            error: 'executed_today_summary_required',
+            message: 'ملخص ما تم تنفيذه اليوم مطلوب',
+          });
+        }
+        if (!planDetails) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({
+            error: 'plan_details_required',
+            message: 'تفاصيل خطة عمل الغد مطلوبة',
+          });
+        }
+        const workLocation =
+          item.workLocation ?? item.work_location ?? item.work_location_json ?? null;
+        const stages = item.stages ?? item.stages_json ?? [];
+        const notesRaw = item.notes;
+        const notes =
+          notesRaw == null || String(notesRaw).trim() === ''
+            ? null
+            : String(notesRaw).trim();
+
+        const ins = await client.query(
+          `INSERT INTO self_plans (
+             worker_id, project_id, project_name, plan_date, planned_checkin,
+             work_location_json, stages_json, executed_today_summary, plan_details,
+             notes, status, created_by, created_at, updated_at
+           ) VALUES (
+             $1, $2, $3, $4::date, $5::time,
+             $6::jsonb, $7::jsonb, $8, $9,
+             $10, 'pending', $11, $12, $12
+           )
+           RETURNING id, worker_id, project_id, project_name, plan_date,
+                     planned_checkin, work_location_json, stages_json,
+                     executed_today_summary, plan_details, notes, status,
+                     cancel_reason, created_by, created_at, updated_at`,
+          [
+            workerId,
+            projectId,
+            projectName,
+            planDate,
+            plannedCheckin,
+            workLocation == null ? null : JSON.stringify(workLocation),
+            JSON.stringify(Array.isArray(stages) ? stages : []),
+            executedTodaySummary,
+            planDetails,
+            notes,
+            actor.id,
+            now,
+          ],
+        );
+        const row = ins.rows[0];
+        const wName = await client.query(
+          'SELECT name, specialty FROM self_workers WHERE id = $1',
+          [workerId],
+        );
+        row.worker_name = wName.rows[0]?.name || null;
+        row.worker_specialty = wName.rows[0]?.specialty || null;
+        created.push(mapSelfPlanRow(row, null));
+      }
+      await client.query('COMMIT');
+    } catch (e) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (_) {}
+      throw e;
+    } finally {
+      client.release();
+    }
+    res.json(created);
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+async function storeSelfPlanPhotos(rawPhotos, ownerId) {
+  const list = Array.isArray(rawPhotos) ? rawPhotos : [];
+  if (list.length > 5) {
+    const err = new Error('max 5 photos');
+    err.code = 'too_many_photos';
+    throw err;
+  }
+  const stored = [];
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    let raw = null;
+    let fileName = `photo-${i + 1}.jpg`;
+    let mimeType = null;
+    if (typeof item === 'string') {
+      raw = item;
+    } else if (item && typeof item === 'object') {
+      raw = item.dataUrl || item.data_url || item.raw || null;
+      fileName = item.fileName || item.file_name || fileName;
+      mimeType = item.mime || item.mime_type || null;
+      // already an R2 ref — keep as-is
+      if (!raw && (item.ref || item.storage_ref)) {
+        stored.push({
+          ref: item.ref || item.storage_ref,
+          fileName,
+          mime: mimeType,
+        });
+        continue;
+      }
+    }
+    if (!raw) continue;
+    const ref = await storeInlineBlob({
+      keyPrefix: 'self-plan-photos',
+      ownerId,
+      raw,
+      fileName,
+      mimeType,
+    });
+    if (ref) {
+      stored.push({ ref, fileName, mime: mimeType || guessMimeFromDataUrl(raw) });
+    }
+  }
+  return stored;
+}
+
+function guessMimeFromDataUrl(raw) {
+  const s = String(raw || '');
+  if (!s.startsWith('data:')) return 'application/octet-stream';
+  const semi = s.indexOf(';');
+  if (semi < 5) return 'application/octet-stream';
+  return s.slice(5, semi).trim() || 'application/octet-stream';
+}
+
+function buildEditedPlanJson(body, existingPlan) {
+  const src = body.editedPlan || body.edited_plan || body;
+  const workerId = parseInt(
+    String(src.workerId ?? src.worker_id ?? existingPlan.worker_id ?? ''),
+    10,
+  );
+  const projectIdRaw = src.projectId ?? src.project_id ?? existingPlan.project_id;
+  let projectId =
+    projectIdRaw == null || projectIdRaw === '' || projectIdRaw === 0
+      ? null
+      : parseInt(String(projectIdRaw), 10);
+  if (projectId != null && (!Number.isFinite(projectId) || projectId <= 0)) {
+    projectId = null;
+  }
+  return {
+    workerId: Number.isFinite(workerId) && workerId > 0 ? workerId : existingPlan.worker_id,
+    projectId,
+    projectName: String(
+      src.projectName ?? src.project_name ?? existingPlan.project_name ?? '',
+    ).trim(),
+    plannedCheckin:
+      _normalizeTimeHHMM(src.plannedCheckin ?? src.planned_checkin) ||
+      (existingPlan.planned_checkin
+        ? String(existingPlan.planned_checkin).slice(0, 5)
+        : null),
+    workLocation:
+      src.workLocation ??
+      src.work_location ??
+      _parseJsonMaybe(existingPlan.work_location_json),
+    stages:
+      src.stages ??
+      src.stages_json ??
+      (_parseJsonMaybe(existingPlan.stages_json) || []),
+    planDetails: String(
+      src.planDetails ?? src.plan_details ?? existingPlan.plan_details ?? '',
+    ).trim(),
+    notes:
+      src.notes == null
+        ? existingPlan.notes || null
+        : String(src.notes).trim() || null,
+  };
+}
+
+app.post('/self-plans/:id/confirm', async (req, res) => {
+  try {
+    const actor = await getSelfExecActor(req.body?.actorUserId);
+    if (!canCreateOrExecuteSelfPlans(actor)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    const id = parseInt(String(req.params.id || ''), 10);
+    if (!Number.isFinite(id) || id <= 0) {
+      return res.status(400).json({ error: 'invalid id' });
+    }
+    const planRes = await pool.query('SELECT * FROM self_plans WHERE id = $1', [id]);
+    if (!planRes.rows.length) return res.status(404).json({ error: 'not_found' });
+    const plan = planRes.rows[0];
+    if (plan.status === 'confirmed') {
+      return res.status(409).json({ error: 'already_confirmed' });
+    }
+    if (plan.status === 'cancelled') {
+      return res.status(409).json({ error: 'cancelled' });
+    }
+    const actualCheckin =
+      _normalizeTimeHHMM(req.body?.actualCheckin ?? req.body?.actual_checkin) ||
+      (plan.planned_checkin ? String(plan.planned_checkin).slice(0, 5) : null);
+    const actualCheckout = _normalizeTimeHHMM(
+      req.body?.actualCheckout ?? req.body?.actual_checkout,
+    );
+    if (!actualCheckout) {
+      return res.status(400).json({
+        error: 'checkout_required',
+        message: 'وقت الانصراف مطلوب',
+      });
+    }
+    const cin = _timeToMinutes(actualCheckin);
+    const cout = _timeToMinutes(actualCheckout);
+    if (cin == null || cout == null || cout <= cin) {
+      return res.status(400).json({
+        error: 'checkout_after_checkin',
+        message: 'وقت الانصراف يجب أن يكون بعد وقت الحضور',
+      });
+    }
+    const executedSummary = String(
+      req.body?.executedSummary ??
+        req.body?.executed_summary ??
+        req.body?.executedTodaySummary ??
+        '',
+    ).trim();
+    if (!executedSummary) {
+      return res.status(400).json({
+        error: 'executed_summary_required',
+        message: 'ما تم تنفيذه اليوم مطلوب',
+      });
+    }
+    const notesRaw = req.body?.notes;
+    const notes =
+      notesRaw == null || String(notesRaw).trim() === ''
+        ? null
+        : String(notesRaw).trim();
+    const editedPlan = buildEditedPlanJson(req.body || {}, plan);
+    let photosStored;
+    try {
+      photosStored = await storeSelfPlanPhotos(
+        req.body?.photos ?? req.body?.photos_json ?? [],
+        actor.id,
+      );
+    } catch (pe) {
+      if (pe && pe.code === 'too_many_photos') {
+        return res.status(400).json({
+          error: 'too_many_photos',
+          message: 'حد أقصى 5 صور',
+        });
+      }
+      throw pe;
+    }
+    const now = new Date().toISOString();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `UPDATE self_plans SET status = 'confirmed', updated_at = $1 WHERE id = $2`,
+        [now, id],
+      );
+      const existingExec = await client.query(
+        'SELECT id FROM self_plan_executions WHERE plan_id = $1 ORDER BY id DESC LIMIT 1',
+        [id],
+      );
+      let execRow;
+      if (existingExec.rows.length) {
+        const up = await client.query(
+          `UPDATE self_plan_executions SET
+             actual_checkin = $1::time,
+             actual_checkout = $2::time,
+             executed_summary = $3,
+             edited_plan_json = $4::jsonb,
+             photos_json = $5::jsonb,
+             notes = $6,
+             confirmed_by = $7,
+             confirmed_at = $8
+           WHERE id = $9
+           RETURNING *`,
+          [
+            actualCheckin,
+            actualCheckout,
+            executedSummary,
+            JSON.stringify(editedPlan),
+            JSON.stringify(photosStored),
+            notes,
+            actor.id,
+            now,
+            existingExec.rows[0].id,
+          ],
+        );
+        execRow = up.rows[0];
+      } else {
+        const ins = await client.query(
+          `INSERT INTO self_plan_executions (
+             plan_id, actual_checkin, actual_checkout, executed_summary,
+             edited_plan_json, photos_json, notes, confirmed_by, confirmed_at
+           ) VALUES (
+             $1, $2::time, $3::time, $4, $5::jsonb, $6::jsonb, $7, $8, $9
+           ) RETURNING *`,
+          [
+            id,
+            actualCheckin,
+            actualCheckout,
+            executedSummary,
+            JSON.stringify(editedPlan),
+            JSON.stringify(photosStored),
+            notes,
+            actor.id,
+            now,
+          ],
+        );
+        execRow = ins.rows[0];
+      }
+      await client.query('COMMIT');
+      const full = await pool.query(
+        `SELECT p.*, w.name AS worker_name, w.specialty AS worker_specialty
+         FROM self_plans p
+         LEFT JOIN self_workers w ON w.id = p.worker_id
+         WHERE p.id = $1`,
+        [id],
+      );
+      let mapped = mapSelfPlanRow(full.rows[0], execRow);
+      mapped = await hydrateSelfPlanPhotos(mapped);
+      res.json(mapped);
+    } catch (e) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (_) {}
+      throw e;
+    } finally {
+      client.release();
+    }
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+app.post('/self-plans/:id/cancel', async (req, res) => {
+  try {
+    const actor = await getSelfExecActor(req.body?.actorUserId);
+    if (!canCreateOrExecuteSelfPlans(actor)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    const id = parseInt(String(req.params.id || ''), 10);
+    if (!Number.isFinite(id) || id <= 0) {
+      return res.status(400).json({ error: 'invalid id' });
+    }
+    const reason = String(req.body?.cancelReason ?? req.body?.cancel_reason ?? '').trim();
+    if (!reason) {
+      return res.status(400).json({
+        error: 'cancel_reason_required',
+        message: 'سبب الإلغاء مطلوب',
+      });
+    }
+    const planRes = await pool.query('SELECT * FROM self_plans WHERE id = $1', [id]);
+    if (!planRes.rows.length) return res.status(404).json({ error: 'not_found' });
+    if (planRes.rows[0].status === 'confirmed') {
+      return res.status(409).json({ error: 'already_confirmed' });
+    }
+    if (planRes.rows[0].status === 'cancelled') {
+      return res.status(409).json({ error: 'already_cancelled' });
+    }
+    const now = new Date().toISOString();
+    const r = await pool.query(
+      `UPDATE self_plans
+       SET status = 'cancelled', cancel_reason = $1, updated_at = $2
+       WHERE id = $3
+       RETURNING *`,
+      [reason, now, id],
+    );
+    const w = await pool.query(
+      'SELECT name, specialty FROM self_workers WHERE id = $1',
+      [r.rows[0].worker_id],
+    );
+    r.rows[0].worker_name = w.rows[0]?.name || null;
+    r.rows[0].worker_specialty = w.rows[0]?.specialty || null;
+    res.json(mapSelfPlanRow(r.rows[0], null));
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+app.put('/self-plans/:id/execution', async (req, res) => {
+  try {
+    const actor = await getSelfExecActor(req.body?.actorUserId);
+    if (!canAdminManageSelfPlans(actor, req)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    const id = parseInt(String(req.params.id || ''), 10);
+    if (!Number.isFinite(id) || id <= 0) {
+      return res.status(400).json({ error: 'invalid id' });
+    }
+    const planRes = await pool.query('SELECT * FROM self_plans WHERE id = $1', [id]);
+    if (!planRes.rows.length) return res.status(404).json({ error: 'not_found' });
+    const plan = planRes.rows[0];
+    if (plan.status !== 'confirmed') {
+      return res.status(409).json({
+        error: 'not_confirmed',
+        message: 'يمكن تعديل التنفيذ بعد التأكيد فقط',
+      });
+    }
+    const exec = await loadSelfPlanExecution(id);
+    if (!exec) return res.status(404).json({ error: 'execution_not_found' });
+
+    const actualCheckin =
+      _normalizeTimeHHMM(req.body?.actualCheckin ?? req.body?.actual_checkin) ||
+      (exec.actual_checkin ? String(exec.actual_checkin).slice(0, 5) : null);
+    const actualCheckout =
+      _normalizeTimeHHMM(req.body?.actualCheckout ?? req.body?.actual_checkout) ||
+      (exec.actual_checkout ? String(exec.actual_checkout).slice(0, 5) : null);
+    if (!actualCheckout) {
+      return res.status(400).json({
+        error: 'checkout_required',
+        message: 'وقت الانصراف مطلوب',
+      });
+    }
+    const cin = _timeToMinutes(actualCheckin);
+    const cout = _timeToMinutes(actualCheckout);
+    if (cin == null || cout == null || cout <= cin) {
+      return res.status(400).json({
+        error: 'checkout_after_checkin',
+        message: 'وقت الانصراف يجب أن يكون بعد وقت الحضور',
+      });
+    }
+    const executedSummary = String(
+      req.body?.executedSummary ??
+        req.body?.executed_summary ??
+        exec.executed_summary ??
+        '',
+    ).trim();
+    if (!executedSummary) {
+      return res.status(400).json({
+        error: 'executed_summary_required',
+        message: 'ما تم تنفيذه اليوم مطلوب',
+      });
+    }
+    const notes =
+      req.body?.notes === undefined
+        ? exec.notes
+        : String(req.body.notes || '').trim() || null;
+    const editedPlan = buildEditedPlanJson(req.body || {}, plan);
+
+    let photosStored;
+    if (req.body?.photos !== undefined || req.body?.photos_json !== undefined) {
+      try {
+        photosStored = await storeSelfPlanPhotos(
+          req.body?.photos ?? req.body?.photos_json ?? [],
+          actor.id,
+        );
+      } catch (pe) {
+        if (pe && pe.code === 'too_many_photos') {
+          return res.status(400).json({
+            error: 'too_many_photos',
+            message: 'حد أقصى 5 صور',
+          });
+        }
+        throw pe;
+      }
+      // حذف مراجع R2 القديمة إن وُجدت
+      const oldPhotos = _parseJsonMaybe(exec.photos_json) || [];
+      const oldRefs = oldPhotos
+        .map((p) => (typeof p === 'string' ? p : p?.ref || p?.storage_ref))
+        .filter(Boolean);
+      await deleteInlineBlobListIfR2(oldRefs);
+    } else {
+      photosStored = _parseJsonMaybe(exec.photos_json) || [];
+    }
+
+    const up = await pool.query(
+      `UPDATE self_plan_executions SET
+         actual_checkin = $1::time,
+         actual_checkout = $2::time,
+         executed_summary = $3,
+         edited_plan_json = $4::jsonb,
+         photos_json = $5::jsonb,
+         notes = $6
+       WHERE id = $7
+       RETURNING *`,
+      [
+        actualCheckin,
+        actualCheckout,
+        executedSummary,
+        JSON.stringify(editedPlan),
+        JSON.stringify(photosStored),
+        notes,
+        exec.id,
+      ],
+    );
+    // تحديث حقول الخطة الظاهرة في edited فقط — لا نلمس صف self_plans الأصلي
+    // (ما عدا إن طلب الأدمن تحديث worker/project على الـ edited_plan_json فقط)
+
+    const full = await pool.query(
+      `SELECT p.*, w.name AS worker_name, w.specialty AS worker_specialty
+       FROM self_plans p
+       LEFT JOIN self_workers w ON w.id = p.worker_id
+       WHERE p.id = $1`,
+      [id],
+    );
+    let mapped = mapSelfPlanRow(full.rows[0], up.rows[0]);
+    mapped = await hydrateSelfPlanPhotos(mapped);
+    res.json(mapped);
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+app.delete('/self-plans/:id', async (req, res) => {
+  try {
+    const actor = await getSelfExecActor(
+      req.body?.actorUserId ?? req.query?.actorUserId,
+    );
+    if (!canAdminManageSelfPlans(actor, req)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    const id = parseInt(String(req.params.id || ''), 10);
+    if (!Number.isFinite(id) || id <= 0) {
+      return res.status(400).json({ error: 'invalid id' });
+    }
+    const planRes = await pool.query('SELECT id FROM self_plans WHERE id = $1', [id]);
+    if (!planRes.rows.length) return res.status(404).json({ error: 'not_found' });
+    const exec = await loadSelfPlanExecution(id);
+    if (exec) {
+      const photos = _parseJsonMaybe(exec.photos_json) || [];
+      const refs = photos
+        .map((p) => (typeof p === 'string' ? p : p?.ref || p?.storage_ref))
+        .filter(Boolean);
+      await deleteInlineBlobListIfR2(refs);
+      await pool.query('DELETE FROM self_plan_executions WHERE plan_id = $1', [id]);
+    }
+    await pool.query('DELETE FROM self_plans WHERE id = $1', [id]);
+    res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: String(e.message) });
   }

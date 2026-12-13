@@ -10,6 +10,7 @@ import '../models/zone_model.dart';
 import '../models/building_model.dart';
 import '../models/supervisor_model.dart';
 import '../models/self_worker_model.dart';
+import '../models/self_plan_model.dart';
 import '../models/contractor_model.dart';
 import '../models/project_stock_model.dart';
 import '../models/project_stock_ledger_model.dart';
@@ -1430,6 +1431,155 @@ class ApiStorageService {
     }
     final map = Map<String, dynamic>.from(jsonDecode(r.body) as Map);
     return SelfWorkerModel.fromMap(map);
+  }
+
+  Future<List<SelfPlanModel>> listSelfPlans({
+    required int actorUserId,
+    String? date,
+    String? from,
+    String? to,
+    bool includePhotos = false,
+  }) async {
+    final params = <String, String>{
+      'actorUserId': actorUserId.toString(),
+    };
+    if (date != null && date.isNotEmpty) params['date'] = date;
+    if (from != null && from.isNotEmpty) params['from'] = from;
+    if (to != null && to.isNotEmpty) params['to'] = to;
+    if (includePhotos) params['includePhotos'] = '1';
+    final uri =
+        Uri.parse(_path('self-plans')).replace(queryParameters: params);
+    final r = await http.get(uri, headers: _reqHeaders());
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-plans');
+    }
+    final decoded = jsonDecode(r.body);
+    if (decoded is! List) return [];
+    return decoded
+        .map(
+          (e) => SelfPlanModel.fromMap(Map<String, dynamic>.from(e as Map)),
+        )
+        .toList();
+  }
+
+  Future<SelfPlanModel> getSelfPlan({
+    required int actorUserId,
+    required int id,
+  }) async {
+    final uri = Uri.parse(_path('self-plans/$id')).replace(
+      queryParameters: {'actorUserId': actorUserId.toString()},
+    );
+    final r = await http.get(uri, headers: _reqHeaders());
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-plans/$id');
+    }
+    return SelfPlanModel.fromMap(
+      Map<String, dynamic>.from(jsonDecode(r.body) as Map),
+    );
+  }
+
+  Future<List<SelfPlanModel>> createSelfPlans({
+    required int actorUserId,
+    required List<Map<String, dynamic>> plans,
+  }) async {
+    final uri = Uri.parse(_path('self-plans'));
+    final r = await http.post(
+      uri,
+      body: jsonEncode({
+        'actorUserId': actorUserId,
+        'plans': plans,
+      }),
+      headers: _reqHeaders({'Content-Type': 'application/json'}),
+    );
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-plans');
+    }
+    final decoded = jsonDecode(r.body);
+    if (decoded is! List) return [];
+    return decoded
+        .map(
+          (e) => SelfPlanModel.fromMap(Map<String, dynamic>.from(e as Map)),
+        )
+        .toList();
+  }
+
+  Future<SelfPlanModel> confirmSelfPlan({
+    required int actorUserId,
+    required int id,
+    required Map<String, dynamic> body,
+  }) async {
+    final uri = Uri.parse(_path('self-plans/$id/confirm'));
+    final r = await http.post(
+      uri,
+      body: jsonEncode({
+        ...body,
+        'actorUserId': actorUserId,
+      }),
+      headers: _reqHeaders({'Content-Type': 'application/json'}),
+    );
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-plans/$id/confirm');
+    }
+    return SelfPlanModel.fromMap(
+      Map<String, dynamic>.from(jsonDecode(r.body) as Map),
+    );
+  }
+
+  Future<SelfPlanModel> cancelSelfPlan({
+    required int actorUserId,
+    required int id,
+    required String cancelReason,
+  }) async {
+    final uri = Uri.parse(_path('self-plans/$id/cancel'));
+    final r = await http.post(
+      uri,
+      body: jsonEncode({
+        'actorUserId': actorUserId,
+        'cancelReason': cancelReason,
+      }),
+      headers: _reqHeaders({'Content-Type': 'application/json'}),
+    );
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-plans/$id/cancel');
+    }
+    return SelfPlanModel.fromMap(
+      Map<String, dynamic>.from(jsonDecode(r.body) as Map),
+    );
+  }
+
+  Future<SelfPlanModel> updateSelfPlanExecution({
+    required int actorUserId,
+    required int id,
+    required Map<String, dynamic> body,
+  }) async {
+    final uri = Uri.parse(_path('self-plans/$id/execution'));
+    final r = await http.put(
+      uri,
+      body: jsonEncode({
+        ...body,
+        'actorUserId': actorUserId,
+      }),
+      headers: _reqHeaders({'Content-Type': 'application/json'}),
+    );
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-plans/$id/execution');
+    }
+    return SelfPlanModel.fromMap(
+      Map<String, dynamic>.from(jsonDecode(r.body) as Map),
+    );
+  }
+
+  Future<void> deleteSelfPlan({
+    required int actorUserId,
+    required int id,
+  }) async {
+    final uri = Uri.parse(_path('self-plans/$id')).replace(
+      queryParameters: {'actorUserId': actorUserId.toString()},
+    );
+    final r = await http.delete(uri, headers: _reqHeaders());
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-plans/$id');
+    }
   }
 
   Future<List<SupervisorModel>> getSupervisors() async {
