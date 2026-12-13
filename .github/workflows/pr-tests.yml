@@ -61,6 +61,12 @@ jobs:
         working-directory: backend
         run: node --check server.js
 
+      - name: Backend auth/password unit tests (fake DB)
+        working-directory: backend
+        run: |
+          node scripts/test-auth-tokens.js
+          node scripts/test-passwords.js
+
       - name: Build backend Docker image
         run: docker build -t wood-more-api-smoke ./backend
 

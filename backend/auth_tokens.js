@@ -84,6 +84,8 @@ function isPublicRoute(method, path) {
   if (p === '/' || p === '/healthz') return true;
   if (m === 'POST' && p === '/auth/login') return true;
   if (m === 'POST' && p === '/auth/logout') return true;
+  // نسيت كلمة السر: عام عمداً (المستخدم لا يقدر يسجّل دخول).
+  if (m === 'POST' && p === '/auth/forgot-password') return true;
   if (m === 'GET' && p === '/system-lock') return true;
   // النسخ القديمة لازم تقدر تنزّل التحديث حتى بعد انتهاء فترة السماح.
   if ((m === 'GET' || m === 'HEAD') && p.startsWith('/app-release/')) return true;
@@ -96,6 +98,7 @@ function isSensitiveRoute(method, path) {
   const p = String(path || '');
   if (m === 'POST' && p === '/users') return true;
   if ((m === 'PUT' || m === 'PATCH' || m === 'DELETE') && /^\/users\/\d+\/?$/.test(p)) return true;
+  if (m === 'PUT' && /^\/users\/\d+\/password\/?$/.test(p)) return true;
   if (m === 'PUT' && p === '/system-lock') return true;
   if (m === 'PUT' && p.startsWith('/home-icons-visibility/')) return true;
   return false;
