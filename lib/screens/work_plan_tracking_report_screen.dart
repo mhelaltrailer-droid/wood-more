@@ -246,6 +246,9 @@ class _WorkPlanTrackingReportScreenState
 
   /// false = خطة اليوم، true = خطة الغد
   bool _tomorrowPlan = false;
+
+  /// مشترك بين الـ Scrollbar والسكرول الأفقي للجدول (مطلوب على الويب لسحب الشريط)
+  final ScrollController _hScrollController = ScrollController();
   late DateTime _dateFrom;
   late DateTime _dateTo;
   ProjectModel? _selectedProject;
@@ -271,6 +274,12 @@ class _WorkPlanTrackingReportScreenState
     _dateFrom = t;
     _dateTo = t;
     _loadFilters();
+  }
+
+  @override
+  void dispose() {
+    _hScrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadFilters() async {
@@ -1233,8 +1242,11 @@ class _WorkPlanTrackingReportScreenState
         );
 
     return Scrollbar(
+      controller: _hScrollController,
       thumbVisibility: true,
+      interactive: true,
       child: SingleChildScrollView(
+        controller: _hScrollController,
         scrollDirection: Axis.horizontal,
         child: SingleChildScrollView(
           child: DataTable(
