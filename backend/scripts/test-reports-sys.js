@@ -4,7 +4,7 @@
  * Run: node backend/scripts/test-reports-sys.js
  */
 const BASE = process.env.API_BASE || 'http://localhost:3000';
-const ADMIN_EMAIL = 'mouhammedhelal@gmail.com';
+const ADMIN_EMAIL = 'mouhammed.helal@gmail.com';
 
 async function req(method, path, body) {
   const r = await fetch(`${BASE}${path}`, {

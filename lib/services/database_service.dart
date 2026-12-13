@@ -143,13 +143,13 @@ class DatabaseService {
       await _createAdminTables(db);
       final existing = Sqflite.firstIntValue(
         await db.rawQuery(
-          "SELECT COUNT(*) FROM users WHERE email = 'mouhammedhelal@gmail.com'",
+          "SELECT COUNT(*) FROM users WHERE email = 'mouhammed.helal@gmail.com'",
         ),
       );
       if (existing == 0) {
         await db.insert('users', {
           'name': 'مسؤول التطبيق',
-          'email': 'mouhammedhelal@gmail.com',
+          'email': 'mouhammed.helal@gmail.com',
           'role': 'app_admin',
         });
       }
@@ -769,7 +769,7 @@ class DatabaseService {
     });
     await db.insert('users', {
       'name': 'Hassan',
-      'email': 'mouhammed.helal@gmail.com',
+      'email': 'hassan.site@example.com',
       'role': 'site_engineer',
     });
     await db.insert('users', {
@@ -789,7 +789,7 @@ class DatabaseService {
     });
     await db.insert('users', {
       'name': 'مسؤول التطبيق',
-      'email': 'mouhammedhelal@gmail.com',
+      'email': 'mouhammed.helal@gmail.com',
       'role': 'app_admin',
     });
     await db.insert('users', {
