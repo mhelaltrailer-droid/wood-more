@@ -66,6 +66,7 @@ jobs:
         run: |
           node scripts/test-auth-tokens.js
           node scripts/test-passwords.js
+          node scripts/test-primary-admin-lock.js
 
       - name: Build backend Docker image
         run: docker build -t wood-more-api-smoke ./backend
