@@ -14,6 +14,7 @@ import '../screens/expense_statements_screen.dart';
 import '../screens/icons_control_screen.dart';
 import '../screens/document_control_hub_screen.dart';
 import '../screens/self_exec_hub_screen.dart';
+import '../screens/self_exec_reports_screen.dart';
 import '../screens/new_icon_screen.dart';
 import '../screens/operation_reports_screen.dart';
 import '../screens/operation_manager_custody_balances_hub_screen.dart';
@@ -358,6 +359,19 @@ class HomeIconBuilder {
             context,
             'self-exec-hub',
             SelfExecHubScreen(currentUser: user),
+          ),
+        );
+      case 'self_exec_reports':
+        return _lightCard(
+          icon: Icons.summarize_outlined,
+          iconSize: 56,
+          title: 'تقارير الذاتي',
+          subtitle: 'تتبع خطط الذاتي: الأصل مقابل التنفيذ (قراءة فقط)',
+          padding: 28,
+          onTap: () => pushAndSaveRoute(
+            context,
+            'self-exec-reports',
+            SelfExecReportsScreen(currentUser: user),
           ),
         );
       case 'warehouses_view':

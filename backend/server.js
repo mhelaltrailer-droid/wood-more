@@ -2222,6 +2222,15 @@ function canReadSelfPlans(user) {
   return canReadSelfWorkers(user);
 }
 
+/**
+ * تقارير الذاتي (قراءة فقط): مدير المشاريع + Admin + المشرف العام + المسؤول الأساسي.
+ */
+function canReadSelfPlanReports(user, req) {
+  if (canReadSelfPlans(user)) return true;
+  if (user && primaryAdminPowersActive(user.email, req)) return true;
+  return false;
+}
+
 /** إنشاء/تأكيد/إلغاء خطط الذاتي — المشرف العام فقط. */
 function canCreateOrExecuteSelfPlans(user) {
   if (!user) return false;
@@ -2442,6 +2451,7 @@ async function ensureHomeIconsVisibilitySetting() {
         invoices_owner: true,
         cont_invoices: false,
         contractor_accounts: false,
+        self_exec_reports: true,
       },
       general_supervisor: {
         attendance: true,
@@ -2496,6 +2506,7 @@ async function ensureHomeIconsVisibilitySetting() {
         cont_progress: false,
         contractor_accounts: true,
         self_exec_hub: true,
+        self_exec_reports: true,
       },
       // مؤقتاً نفس أيقونات app_admin — يُضبط من Icons Control.
       sub_admin: {
@@ -2519,6 +2530,7 @@ async function ensureHomeIconsVisibilitySetting() {
         cont_progress: false,
         contractor_accounts: true,
         self_exec_hub: true,
+        self_exec_reports: true,
       },
       document_controller: {
         ir_mir: true,
@@ -5167,6 +5179,110 @@ app.get('/self-plans', async (req, res) => {
       let mapped = mapSelfPlanRow(row, exec);
       if (String(req.query.includePhotos || '') === '1' ||
           String(req.query.includePhotos || '').toLowerCase() === 'true') {
+        mapped = await hydrateSelfPlanPhotos(mapped);
+      }
+      out.push(mapped);
+    }
+    res.json(out);
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+// تقرير الذاتي — يجب تسجيله قبل /self-plans/:id حتى لا يُفسَّر «report» كمعرّف.
+app.get('/self-plans/report', async (req, res) => {
+  try {
+    const actor = await getSelfExecActor(req.query.actorUserId);
+    if (!canReadSelfPlanReports(actor, req)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    const from = _yyyyMmDd(req.query.from);
+    const to = _yyyyMmDd(req.query.to);
+    if (!from || !to) {
+      return res.status(400).json({ error: 'from and to required (YYYY-MM-DD)' });
+    }
+    if (from > to) {
+      return res.status(400).json({ error: 'from must be <= to' });
+    }
+    const params = [from, to];
+    const where = ['p.plan_date >= $1', 'p.plan_date <= $2'];
+
+    const workerId = parseInt(String(req.query.worker_id ?? req.query.workerId ?? ''), 10);
+    if (Number.isFinite(workerId) && workerId > 0) {
+      params.push(workerId);
+      where.push(`p.worker_id = $${params.length}`);
+    }
+
+    const specialty = String(req.query.specialty || '').trim().toUpperCase();
+    if (specialty === 'HDF' || specialty === 'WPC') {
+      params.push(specialty);
+      where.push(`UPPER(TRIM(w.specialty)) = $${params.length}`);
+    }
+
+    const projectIdRaw = req.query.project_id ?? req.query.projectId ?? req.query.project;
+    if (projectIdRaw != null && String(projectIdRaw).trim() !== '') {
+      const projectId = parseInt(String(projectIdRaw), 10);
+      if (Number.isFinite(projectId) && projectId > 0) {
+        params.push(projectId);
+        where.push(`p.project_id = $${params.length}`);
+      } else {
+        const projectName = String(projectIdRaw).trim();
+        params.push(projectName);
+        where.push(`p.project_name = $${params.length}`);
+      }
+    }
+
+    const status = String(req.query.status || '').trim().toLowerCase();
+    if (status === 'pending' || status === 'confirmed' || status === 'cancelled') {
+      params.push(status);
+      where.push(`p.status = $${params.length}`);
+    }
+
+    const sql = `
+      SELECT p.id, p.worker_id, p.project_id, p.project_name, p.plan_date,
+             p.planned_checkin, p.work_location_json, p.stages_json,
+             p.executed_today_summary, p.plan_details, p.notes, p.status,
+             p.cancel_reason, p.created_by, p.created_at, p.updated_at,
+             w.name AS worker_name, w.specialty AS worker_specialty,
+             e.id AS exec_id, e.plan_id AS exec_plan_id,
+             e.actual_checkin, e.actual_checkout, e.executed_summary,
+             e.edited_plan_json, e.photos_json, e.notes AS exec_notes,
+             e.confirmed_by, e.confirmed_at
+      FROM self_plans p
+      LEFT JOIN self_workers w ON w.id = p.worker_id
+      LEFT JOIN LATERAL (
+        SELECT id, plan_id, actual_checkin, actual_checkout, executed_summary,
+               edited_plan_json, photos_json, notes, confirmed_by, confirmed_at
+        FROM self_plan_executions
+        WHERE plan_id = p.id
+        ORDER BY id DESC
+        LIMIT 1
+      ) e ON true
+      WHERE ${where.join(' AND ')}
+      ORDER BY p.plan_date ASC, p.id ASC
+    `;
+    const r = await pool.query(sql, params);
+    const includePhotos =
+      String(req.query.includePhotos || '') === '1' ||
+      String(req.query.includePhotos || '').toLowerCase() === 'true';
+    const out = [];
+    for (const row of r.rows) {
+      const exec = row.exec_id
+        ? {
+            id: row.exec_id,
+            plan_id: row.exec_plan_id,
+            actual_checkin: row.actual_checkin,
+            actual_checkout: row.actual_checkout,
+            executed_summary: row.executed_summary,
+            edited_plan_json: row.edited_plan_json,
+            photos_json: row.photos_json,
+            notes: row.exec_notes,
+            confirmed_by: row.confirmed_by,
+            confirmed_at: row.confirmed_at,
+          }
+        : null;
+      let mapped = mapSelfPlanRow(row, exec);
+      if (includePhotos) {
         mapped = await hydrateSelfPlanPhotos(mapped);
       }
       out.push(mapped);
