@@ -13,6 +13,8 @@ import 'screens/animated_logo_splash_screen.dart';
 import 'screens/invoices_owner_verify_screen.dart';
 import 'services/api_storage_service.dart';
 import 'services/auth_persistence.dart';
+import 'services/auth_token_session.dart';
+import 'services/view_as_role_session.dart';
 import 'services/local_cache_service.dart';
 import 'services/route_persistence.dart';
 import 'core/route_observer.dart';
@@ -39,9 +41,28 @@ void main() async {
   await LocalCacheService.init();
   await initAuthPersistence();
   await initStorage();
+  AuthTokenSession.onAuthFailure = _handleAuthFailure;
 
   runApp(const WoodAndMoreApp());
   _initAppLinks();
+}
+
+/// التوكن مرفوض (منتهي/ملغي) أو الخادم يطلب تحديث التطبيق → شاشة الدخول.
+Future<void> _handleAuthFailure({required bool updateRequired}) async {
+  ViewAsRoleSession.clear();
+  await clearCurrentUser();
+  final nav = navigatorKey.currentState;
+  final ctx = navigatorKey.currentContext;
+  if (nav == null) return;
+  if (updateRequired && ctx != null && ctx.mounted) {
+    ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(
+      const SnackBar(content: Text('من فضلك حدّث التطبيق')),
+    );
+  }
+  nav.pushAndRemoveUntil(
+    MaterialPageRoute(builder: (_) => const LoginScreen()),
+    (_) => false,
+  );
 }
 
 void _initAppLinks() async {
@@ -161,6 +182,11 @@ class _AuthGate extends StatelessWidget {
     if (user == null) return null;
     final storage = getStorage();
     if (storage is ApiStorageService) {
+      // جلسة محفوظة من نسخة قديمة بدون توكن → تسجيل دخول مرة واحدة.
+      if (!hasStoredAuthToken) {
+        await clearCurrentUser();
+        return null;
+      }
       try {
         final current = await storage.getUserByEmail(user.email);
         if (current == null) {

@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:http/http.dart' as http;
+import 'api_http.dart' as http;
+import 'auth_token_session.dart';
 import '../models/user_model.dart';
 import '../models/project_model.dart';
 import '../models/attendance_record_model.dart';
@@ -68,6 +69,7 @@ class ApiStorageService {
   Map<String, String> _reqHeaders([Map<String, String>? extra]) {
     return {
       if (extra != null) ...extra,
+      ...AuthTokenSession.apiHeaders(),
       ...ViewAsRoleSession.apiHeaders(),
     };
   }
@@ -77,6 +79,10 @@ class ApiStorageService {
 
   Exception _apiHttpException(http.Response r, {String? path}) {
     final body = r.body.trim();
+    if (AuthTokenSession.authErrorCode(r.statusCode, body) ==
+        'update_required') {
+      return Exception('من فضلك حدّث التطبيق');
+    }
     if (r.statusCode == 423) {
       try {
         final decoded = jsonDecode(body);
@@ -280,6 +286,8 @@ class ApiStorageService {
 
   /// التحقق من تسجيل الدخول (بريد + كلمة سر) عبر API
   Future<UserModel?> validateLogin(String email, String password) async {
+    // لا نرسل توكن قديم مع تسجيل الدخول.
+    AuthTokenSession.clear();
     final uri = Uri.parse(_path('auth/login'));
     final r = await http.post(
       uri,
@@ -303,7 +311,18 @@ class ApiStorageService {
     if (r.body.isEmpty) return null;
     final decoded = jsonDecode(r.body);
     if (decoded == null || decoded is! Map<String, dynamic>) return null;
+    AuthTokenSession.setToken(decoded['token']?.toString());
     return UserModel.fromMap(decoded);
+  }
+
+  /// يلغي التوكن الحالي على الخادم (تسجيل الخروج). لا يرمي أخطاء.
+  Future<void> logout() async {
+    if (!AuthTokenSession.hasToken) return;
+    try {
+      await http
+          .post(Uri.parse(_path('auth/logout')), headers: _reqHeaders())
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {}
   }
 
   Future<bool> isSystemLocked() async {

@@ -562,7 +562,7 @@ function attSendError(res, e) {
 function registerAttachmentRoutes(app, pool) {
   app.get('/attachments', async (req, res) => {
     try {
-      await attAssertViewer(pool, req.query.userId);
+      await attAssertViewer(pool, req.authUser ? req.authUser.id : req.query.userId);
       const descriptor = attResolveSource(req.query.source);
       const recordId = attParseId(req.query.recordId ?? req.query.record_id);
       if (recordId == null) throw attErr(400, 'recordId is required');
@@ -580,7 +580,7 @@ function registerAttachmentRoutes(app, pool) {
 
   app.get('/attachments/file', async (req, res) => {
     try {
-      await attAssertViewer(pool, req.query.userId);
+      await attAssertViewer(pool, req.authUser ? req.authUser.id : req.query.userId);
       const descriptor = attResolveSource(req.query.source);
       const recordId = attParseId(req.query.recordId ?? req.query.record_id);
       if (recordId == null) throw attErr(400, 'recordId is required');

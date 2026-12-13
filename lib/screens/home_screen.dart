@@ -717,6 +717,8 @@ class _HomeScreenState extends State<HomeScreen>
             icon: const Icon(Icons.logout),
             onPressed: () async {
               ViewAsRoleSession.clear();
+              final storage = getStorage();
+              if (storage is ApiStorageService) await storage.logout();
               await clearCurrentUser();
               await clearLastRoute();
               if (!context.mounted) return;

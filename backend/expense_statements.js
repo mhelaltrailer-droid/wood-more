@@ -576,7 +576,7 @@ function registerExpenseStatementsRoutes(
   app.delete('/expense-statements/:id', async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
-      const actorId = parseInt(req.query.userId, 10);
+      const actorId = req.authUser ? req.authUser.id : parseInt(req.query.userId, 10);
       if (Number.isNaN(id) || Number.isNaN(actorId)) {
         return res.status(400).json({ error: 'id and userId required' });
       }

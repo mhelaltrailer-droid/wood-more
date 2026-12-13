@@ -412,7 +412,7 @@ function registerMeetingsRoutes(app, pool, { runNotificationSafely } = {}) {
 
   app.get('/meetings', async (req, res) => {
     try {
-      const user = await getMeetingsUser(pool, req.query.userId);
+      const user = await getMeetingsUser(pool, req.authUser ? req.authUser.id : req.query.userId);
       if (!canAccessMeetings(user)) {
         return res.status(403).json({ error: 'غير مصرح' });
       }
@@ -438,7 +438,7 @@ function registerMeetingsRoutes(app, pool, { runNotificationSafely } = {}) {
 
   app.get('/meetings/:id', async (req, res) => {
     try {
-      const user = await getMeetingsUser(pool, req.query.userId);
+      const user = await getMeetingsUser(pool, req.authUser ? req.authUser.id : req.query.userId);
       if (!canAccessMeetings(user)) {
         return res.status(403).json({ error: 'غير مصرح' });
       }
@@ -460,7 +460,7 @@ function registerMeetingsRoutes(app, pool, { runNotificationSafely } = {}) {
   app.post('/meetings', async (req, res) => {
     try {
       const body = req.body || {};
-      const user = await getMeetingsUser(pool, body.userId);
+      const user = await getMeetingsUser(pool, req.authUser ? req.authUser.id : body.userId);
       if (!canUploadMeetings(user)) {
         return res.status(403).json({ error: 'رفع الاجتماعات متاح لـ Op-Coordinator فقط' });
       }
@@ -521,7 +521,7 @@ function registerMeetingsRoutes(app, pool, { runNotificationSafely } = {}) {
   app.put('/meetings/:id/files/:fileType', async (req, res) => {
     try {
       const body = req.body || {};
-      const user = await getMeetingsUser(pool, body.userId);
+      const user = await getMeetingsUser(pool, req.authUser ? req.authUser.id : body.userId);
       if (!canUploadMeetings(user)) {
         return res.status(403).json({ error: 'رفع الاجتماعات متاح لـ Op-Coordinator فقط' });
       }
@@ -604,7 +604,7 @@ function registerMeetingsRoutes(app, pool, { runNotificationSafely } = {}) {
 
   app.get('/meetings/:id/files/:fileType', async (req, res) => {
     try {
-      const user = await getMeetingsUser(pool, req.query.userId);
+      const user = await getMeetingsUser(pool, req.authUser ? req.authUser.id : req.query.userId);
       if (!canAccessMeetings(user)) {
         return res.status(403).json({ error: 'غير مصرح' });
       }
@@ -632,7 +632,7 @@ function registerMeetingsRoutes(app, pool, { runNotificationSafely } = {}) {
 
   app.delete('/meetings/:id/files/:fileType', async (req, res) => {
     try {
-      const user = await getMeetingsUser(pool, req.query.userId);
+      const user = await getMeetingsUser(pool, req.authUser ? req.authUser.id : req.query.userId);
       if (!canDeleteMeetings(user)) {
         return res.status(403).json({ error: 'الحذف متاح للمسؤول الرئيسي فقط' });
       }
@@ -673,7 +673,7 @@ function registerMeetingsRoutes(app, pool, { runNotificationSafely } = {}) {
 
   app.delete('/meetings/:id', async (req, res) => {
     try {
-      const user = await getMeetingsUser(pool, req.query.userId);
+      const user = await getMeetingsUser(pool, req.authUser ? req.authUser.id : req.query.userId);
       if (!canDeleteMeetings(user)) {
         return res.status(403).json({ error: 'الحذف متاح للمسؤول الرئيسي فقط' });
       }
@@ -695,7 +695,7 @@ function registerMeetingsRoutes(app, pool, { runNotificationSafely } = {}) {
 
   app.get('/meetings-notifications', async (req, res) => {
     try {
-      const user = await getMeetingsUser(pool, req.query.userId);
+      const user = await getMeetingsUser(pool, req.authUser ? req.authUser.id : req.query.userId);
       if (!canAccessMeetings(user)) {
         return res.status(403).json({ error: 'غير مصرح' });
       }
@@ -716,7 +716,7 @@ function registerMeetingsRoutes(app, pool, { runNotificationSafely } = {}) {
 
   app.get('/meetings-notifications/unread-count', async (req, res) => {
     try {
-      const user = await getMeetingsUser(pool, req.query.userId);
+      const user = await getMeetingsUser(pool, req.authUser ? req.authUser.id : req.query.userId);
       if (!canAccessMeetings(user)) {
         return res.json({ count: 0 });
       }
@@ -734,7 +734,7 @@ function registerMeetingsRoutes(app, pool, { runNotificationSafely } = {}) {
 
   app.put('/meetings-notifications/read-all', async (req, res) => {
     try {
-      const user = await getMeetingsUser(pool, (req.body || {}).userId);
+      const user = await getMeetingsUser(pool, req.authUser ? req.authUser.id : (req.body || {}).userId);
       if (!canAccessMeetings(user)) {
         return res.status(403).json({ error: 'غير مصرح' });
       }
@@ -752,7 +752,7 @@ function registerMeetingsRoutes(app, pool, { runNotificationSafely } = {}) {
 
   app.put('/meetings-notifications/:id/read', async (req, res) => {
     try {
-      const user = await getMeetingsUser(pool, (req.body || {}).userId);
+      const user = await getMeetingsUser(pool, req.authUser ? req.authUser.id : (req.body || {}).userId);
       if (!canAccessMeetings(user)) {
         return res.status(403).json({ error: 'غير مصرح' });
       }
@@ -770,7 +770,7 @@ function registerMeetingsRoutes(app, pool, { runNotificationSafely } = {}) {
 
   app.delete('/meetings-notifications/:id', async (req, res) => {
     try {
-      const user = await getMeetingsUser(pool, req.query.userId);
+      const user = await getMeetingsUser(pool, req.authUser ? req.authUser.id : req.query.userId);
       if (!canAccessMeetings(user)) {
         return res.status(403).json({ error: 'غير مصرح' });
       }

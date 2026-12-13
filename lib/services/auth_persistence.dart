@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/user_model.dart';
 import 'auth_storage_backend.dart';
+import 'auth_token_session.dart';
 
 const String _keyAuth = 'wood_more_auth';
 const String _keyCurrentUserLegacy = 'wood_more_current_user';
@@ -46,8 +47,12 @@ Future<void> saveCurrentUser(UserModel user, [String? lastRoute]) async {
   await _writeAuthBlob({
     'user': user.toMap(),
     'lastRoute': currentRoute,
+    if (AuthTokenSession.token != null) 'token': AuthTokenSession.token,
   });
 }
+
+/// هل يوجد توكن محفوظ للجلسة الحالية؟ (يُحمَّل في الذاكرة مع [getStoredUser]).
+bool get hasStoredAuthToken => AuthTokenSession.hasToken;
 
 /// Restore the current user from storage. Returns null if none or invalid.
 Future<UserModel?> getStoredUser() async {
@@ -73,6 +78,7 @@ Future<UserModel?> getStoredUser() async {
     return null;
   }
   if (blob == null) return null;
+  AuthTokenSession.setToken(blob['token']?.toString());
   final userMap = blob['user'];
   if (userMap == null || userMap is! Map<String, dynamic>) return null;
   try {
@@ -90,6 +96,7 @@ Future<UserModel?> getStoredUser() async {
 
 /// Clear the stored user and route (on logout).
 Future<void> clearCurrentUser() async {
+  AuthTokenSession.clear();
   await removeAuthStorageValue(_keyAuth);
   await removeAuthStorageValue(_keyCurrentUserLegacy);
   await removeAuthStorageValue(_keyLastRouteLegacy);
@@ -105,6 +112,7 @@ Future<void> saveLastRoute(String name) async {
     await _writeAuthBlob({
       'user': existing['user'],
       'lastRoute': name,
+      if (existing['token'] != null) 'token': existing['token'],
     });
   } else {
     await writeAuthStorageValue(_keyLastRouteLegacy, name);
@@ -128,6 +136,7 @@ Future<void> clearLastRoute() async {
     await _writeAuthBlob({
       'user': blob['user'],
       'lastRoute': 'home',
+      if (blob['token'] != null) 'token': blob['token'],
     });
   }
   await removeAuthStorageValue(_keyLastRouteLegacy);
