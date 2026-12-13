@@ -2024,6 +2024,211 @@ async function ensureZ1EmaarFProjectLocationsSeeded() {
   }
 }
 
+async function ensureSelfExecTables() {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS self_workers (
+        id SERIAL PRIMARY KEY,
+        name TEXT NOT NULL,
+        specialty TEXT NOT NULL CHECK (specialty IN ('HDF', 'WPC')),
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_by INTEGER REFERENCES users(id),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    `);
+    await pool.query(`
+      ALTER TABLE self_workers ADD COLUMN IF NOT EXISTS name TEXT
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_workers ADD COLUMN IF NOT EXISTS specialty TEXT
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_workers ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_workers ADD COLUMN IF NOT EXISTS created_by INTEGER REFERENCES users(id)
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_workers ADD COLUMN IF NOT EXISTS created_at TEXT
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_workers ADD COLUMN IF NOT EXISTS updated_at TEXT
+    `).catch(() => {});
+    await pool.query(
+      'CREATE INDEX IF NOT EXISTS idx_self_workers_specialty ON self_workers(specialty)',
+    ).catch(() => {});
+    await pool.query(
+      'CREATE INDEX IF NOT EXISTS idx_self_workers_is_active ON self_workers(is_active)',
+    ).catch(() => {});
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS self_plans (
+        id SERIAL PRIMARY KEY,
+        worker_id INTEGER NOT NULL REFERENCES self_workers(id),
+        project_id INTEGER,
+        project_name TEXT,
+        plan_date DATE NOT NULL,
+        planned_checkin TIME NOT NULL DEFAULT '09:00',
+        work_location_json JSONB,
+        stages_json JSONB,
+        executed_today_summary TEXT,
+        plan_details TEXT,
+        notes TEXT,
+        status TEXT NOT NULL DEFAULT 'pending'
+          CHECK (status IN ('pending', 'confirmed', 'cancelled')),
+        cancel_reason TEXT,
+        created_by INTEGER REFERENCES users(id),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    `);
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS worker_id INTEGER REFERENCES self_workers(id)
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS project_id INTEGER
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS project_name TEXT
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS plan_date DATE
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS planned_checkin TIME NOT NULL DEFAULT '09:00'
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS work_location_json JSONB
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS stages_json JSONB
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS executed_today_summary TEXT
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS plan_details TEXT
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS notes TEXT
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending'
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS cancel_reason TEXT
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS created_by INTEGER REFERENCES users(id)
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS created_at TEXT
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plans ADD COLUMN IF NOT EXISTS updated_at TEXT
+    `).catch(() => {});
+    await pool.query(
+      'CREATE INDEX IF NOT EXISTS idx_self_plans_plan_date ON self_plans(plan_date)',
+    ).catch(() => {});
+    await pool.query(
+      'CREATE INDEX IF NOT EXISTS idx_self_plans_worker_id ON self_plans(worker_id)',
+    ).catch(() => {});
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS self_plan_executions (
+        id SERIAL PRIMARY KEY,
+        plan_id INTEGER NOT NULL REFERENCES self_plans(id),
+        actual_checkin TIME,
+        actual_checkout TIME,
+        executed_summary TEXT,
+        edited_plan_json JSONB,
+        photos_json JSONB,
+        notes TEXT,
+        confirmed_by INTEGER REFERENCES users(id),
+        confirmed_at TEXT
+      )
+    `);
+    await pool.query(`
+      ALTER TABLE self_plan_executions ADD COLUMN IF NOT EXISTS plan_id INTEGER REFERENCES self_plans(id)
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plan_executions ADD COLUMN IF NOT EXISTS actual_checkin TIME
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plan_executions ADD COLUMN IF NOT EXISTS actual_checkout TIME
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plan_executions ADD COLUMN IF NOT EXISTS executed_summary TEXT
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plan_executions ADD COLUMN IF NOT EXISTS edited_plan_json JSONB
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plan_executions ADD COLUMN IF NOT EXISTS photos_json JSONB
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plan_executions ADD COLUMN IF NOT EXISTS notes TEXT
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plan_executions ADD COLUMN IF NOT EXISTS confirmed_by INTEGER REFERENCES users(id)
+    `).catch(() => {});
+    await pool.query(`
+      ALTER TABLE self_plan_executions ADD COLUMN IF NOT EXISTS confirmed_at TEXT
+    `).catch(() => {});
+    await pool.query(
+      'CREATE INDEX IF NOT EXISTS idx_self_plan_executions_plan_id ON self_plan_executions(plan_id)',
+    ).catch(() => {});
+
+    console.log('ensureSelfExecTables: ok');
+  } catch (e) {
+    console.warn('ensureSelfExecTables:', e.message);
+  }
+}
+
+async function getSelfExecActor(actorUserId) {
+  const id = parseInt(String(actorUserId || ''), 10);
+  if (!Number.isFinite(id) || id <= 0) return null;
+  const r = await pool.query(
+    'SELECT id, name, email, role FROM users WHERE id = $1',
+    [id],
+  );
+  return r.rows[0] || null;
+}
+
+function canReadSelfWorkers(user) {
+  if (!user) return false;
+  const role = String(user.role || '').trim();
+  return (
+    role === 'general_supervisor' ||
+    role === 'app_admin' ||
+    role === 'sub_admin' ||
+    role === 'projects_manager'
+  );
+}
+
+function canWriteSelfWorkers(user) {
+  if (!user) return false;
+  const role = String(user.role || '').trim();
+  return (
+    role === 'general_supervisor' ||
+    role === 'app_admin' ||
+    role === 'sub_admin'
+  );
+}
+
+function mapSelfWorkerRow(row) {
+  return {
+    id: parseInt(row.id, 10),
+    name: row.name,
+    specialty: row.specialty,
+    isActive: row.is_active === true || row.is_active === 't' || row.is_active === 1,
+    createdBy: row.created_by == null ? null : parseInt(row.created_by, 10),
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null,
+  };
+}
+
 async function ensureHomeIconsVisibilitySetting() {
   try {
     const defaultConfig = {
@@ -2091,6 +2296,7 @@ async function ensureHomeIconsVisibilitySetting() {
         ms_sd: true,
         mos_itp: true,
         cont_progress: false,
+        self_exec_hub: true,
       },
       operation_manager: {
         attendance_reports: true,
@@ -2130,6 +2336,7 @@ async function ensureHomeIconsVisibilitySetting() {
         invoice_structure: false,
         cont_progress: false,
         contractor_accounts: true,
+        self_exec_hub: true,
       },
       // مؤقتاً نفس أيقونات app_admin — يُضبط من Icons Control.
       sub_admin: {
@@ -2152,6 +2359,7 @@ async function ensureHomeIconsVisibilitySetting() {
         invoice_structure: false,
         cont_progress: false,
         contractor_accounts: true,
+        self_exec_hub: true,
       },
       document_controller: {
         ir_mir: true,
@@ -4622,6 +4830,132 @@ app.delete('/supervisors/:id', async (req, res) => {
   try {
     await pool.query('DELETE FROM supervisors WHERE id = $1', [req.params.id]);
     res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+// ——— Self-execution workers (إدارة العمالة / الذاتي) ———
+app.get('/self-workers', async (req, res) => {
+  try {
+    const actor = await getSelfExecActor(req.query.actorUserId);
+    if (!canReadSelfWorkers(actor)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    const params = [];
+    const where = [];
+    const activeRaw = String(req.query.active ?? '').trim();
+    if (activeRaw === '1' || activeRaw.toLowerCase() === 'true') {
+      where.push('is_active = TRUE');
+    } else if (activeRaw === '0' || activeRaw.toLowerCase() === 'false') {
+      where.push('is_active = FALSE');
+    }
+    const specialty = String(req.query.specialty || '').trim().toUpperCase();
+    if (specialty === 'HDF' || specialty === 'WPC') {
+      params.push(specialty);
+      where.push(`specialty = $${params.length}`);
+    }
+    const sql = `
+      SELECT id, name, specialty, is_active, created_by, created_at, updated_at
+      FROM self_workers
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY is_active DESC, name ASC, id ASC
+    `;
+    const r = await pool.query(sql, params);
+    res.json(r.rows.map(mapSelfWorkerRow));
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+app.post('/self-workers', async (req, res) => {
+  try {
+    const actor = await getSelfExecActor(req.body?.actorUserId);
+    if (!canWriteSelfWorkers(actor)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    const name = String(req.body?.name || '').trim();
+    const specialty = String(req.body?.specialty || '').trim().toUpperCase();
+    if (!name) return res.status(400).json({ error: 'name required' });
+    if (specialty !== 'HDF' && specialty !== 'WPC') {
+      return res.status(400).json({ error: 'specialty must be HDF or WPC' });
+    }
+    const now = new Date().toISOString();
+    const r = await pool.query(
+      `INSERT INTO self_workers (name, specialty, is_active, created_by, created_at, updated_at)
+       VALUES ($1, $2, TRUE, $3, $4, $4)
+       RETURNING id, name, specialty, is_active, created_by, created_at, updated_at`,
+      [name, specialty, actor.id, now],
+    );
+    res.json(mapSelfWorkerRow(r.rows[0]));
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+app.put('/self-workers/:id', async (req, res) => {
+  try {
+    const actor = await getSelfExecActor(req.body?.actorUserId);
+    if (!canWriteSelfWorkers(actor)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    const id = parseInt(String(req.params.id || ''), 10);
+    if (!Number.isFinite(id) || id <= 0) {
+      return res.status(400).json({ error: 'invalid id' });
+    }
+    const name = String(req.body?.name || '').trim();
+    const specialty = String(req.body?.specialty || '').trim().toUpperCase();
+    if (!name) return res.status(400).json({ error: 'name required' });
+    if (specialty !== 'HDF' && specialty !== 'WPC') {
+      return res.status(400).json({ error: 'specialty must be HDF or WPC' });
+    }
+    const now = new Date().toISOString();
+    const r = await pool.query(
+      `UPDATE self_workers
+       SET name = $1, specialty = $2, updated_at = $3
+       WHERE id = $4
+       RETURNING id, name, specialty, is_active, created_by, created_at, updated_at`,
+      [name, specialty, now, id],
+    );
+    if (!r.rows.length) return res.status(404).json({ error: 'not_found' });
+    res.json(mapSelfWorkerRow(r.rows[0]));
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+app.patch('/self-workers/:id/active', async (req, res) => {
+  try {
+    const actor = await getSelfExecActor(
+      req.body?.actorUserId ?? req.query?.actorUserId,
+    );
+    if (!canWriteSelfWorkers(actor)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    const id = parseInt(String(req.params.id || ''), 10);
+    if (!Number.isFinite(id) || id <= 0) {
+      return res.status(400).json({ error: 'invalid id' });
+    }
+    let isActive = req.body?.isActive;
+    if (isActive === undefined) isActive = req.body?.is_active;
+    if (typeof isActive === 'string') {
+      const s = isActive.trim().toLowerCase();
+      if (s === 'true' || s === '1') isActive = true;
+      else if (s === 'false' || s === '0') isActive = false;
+    }
+    if (typeof isActive !== 'boolean') {
+      return res.status(400).json({ error: 'isActive required' });
+    }
+    const now = new Date().toISOString();
+    const r = await pool.query(
+      `UPDATE self_workers
+       SET is_active = $1, updated_at = $2
+       WHERE id = $3
+       RETURNING id, name, specialty, is_active, created_by, created_at, updated_at`,
+      [isActive, now, id],
+    );
+    if (!r.rows.length) return res.status(404).json({ error: 'not_found' });
+    res.json(mapSelfWorkerRow(r.rows[0]));
   } catch (e) {
     res.status(500).json({ error: String(e.message) });
   }
@@ -8213,6 +8547,7 @@ async function runStartupMigrations() {
     ensureMsSdTables,
     ensureMosItpTables,
     ensureWithdrawalRequestsTable,
+    ensureSelfExecTables,
     ensureReportsSysTables,
     ensureOperationReportsTable,
     ensureZ1EmaarFProjectLocationsSeeded,

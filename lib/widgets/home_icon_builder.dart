@@ -13,6 +13,7 @@ import '../screens/engineer_withdraw_materials_screen.dart';
 import '../screens/expense_statements_screen.dart';
 import '../screens/icons_control_screen.dart';
 import '../screens/document_control_hub_screen.dart';
+import '../screens/self_exec_hub_screen.dart';
 import '../screens/new_icon_screen.dart';
 import '../screens/operation_reports_screen.dart';
 import '../screens/operation_manager_custody_balances_hub_screen.dart';
@@ -344,6 +345,19 @@ class HomeIconBuilder {
             context,
             'document-control',
             DocumentControlHubScreen(currentUser: user),
+          ),
+        );
+      case 'self_exec_hub':
+        return _lightCard(
+          icon: Icons.engineering_outlined,
+          iconSize: 56,
+          title: 'إدارة الذاتي',
+          subtitle: 'عمالة الذاتي · خطط اليوم/الغد',
+          padding: 28,
+          onTap: () => pushAndSaveRoute(
+            context,
+            'self-exec-hub',
+            SelfExecHubScreen(currentUser: user),
           ),
         );
       case 'warehouses_view':

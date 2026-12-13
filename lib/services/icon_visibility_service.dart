@@ -38,6 +38,11 @@ class IconVisibilityService {
     label: 'Document Control',
   );
 
+  static const HomeIconItem selfExecHubIcon = HomeIconItem(
+    id: 'self_exec_hub',
+    label: 'إدارة الذاتي',
+  );
+
   /// الأيقونات داخل محور Document Control (بترتيب العرض).
   static const List<HomeIconItem> documentControlChildIcons = [
     HomeIconItem(id: 'ir_mir', label: 'IR-MIR'),
@@ -245,6 +250,7 @@ class IconVisibilityService {
       HomeIconItem(id: 'engineer_finances', label: 'العهدة/المصروفات'),
       ..._projectManagerHomeIcons,
       contProgressIcon,
+      selfExecHubIcon,
     ],
     roleOperationManager: [
       HomeIconItem(id: 'attendance_reports', label: 'تقارير الحضور والانصراف'),
@@ -289,6 +295,7 @@ class IconVisibilityService {
     HomeIconItem(id: 'contractor_report', label: 'تقارير المقاول'),
     withdrawalFilesReportsIcon,
     documentControlIcon,
+    selfExecHubIcon,
     HomeIconItem(id: 'warehouses_view', label: 'المخازن'),
     HomeIconItem(id: 'admin_project_structure', label: 'هيكلة المشروعات'),
     invoiceStructureIcon,
