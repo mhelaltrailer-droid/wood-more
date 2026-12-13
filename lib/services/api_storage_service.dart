@@ -9,6 +9,7 @@ import '../models/daily_report_model.dart';
 import '../models/zone_model.dart';
 import '../models/building_model.dart';
 import '../models/supervisor_model.dart';
+import '../models/self_worker_model.dart';
 import '../models/contractor_model.dart';
 import '../models/project_stock_model.dart';
 import '../models/project_stock_ledger_model.dart';
@@ -1336,6 +1337,99 @@ class ApiStorageService {
     if (r.statusCode >= 400) {
       throw _apiHttpException(r, path: 'custody/$custodyId');
     }
+  }
+
+  Future<List<SelfWorkerModel>> listSelfWorkers({
+    required int actorUserId,
+    bool? activeOnly,
+    String? specialty,
+  }) async {
+    final params = <String, String>{
+      'actorUserId': actorUserId.toString(),
+    };
+    if (activeOnly == true) params['active'] = '1';
+    if (activeOnly == false) params['active'] = '0';
+    final spec = specialty?.trim().toUpperCase();
+    if (spec == 'HDF' || spec == 'WPC') params['specialty'] = spec!;
+    final uri =
+        Uri.parse(_path('self-workers')).replace(queryParameters: params);
+    final r = await http.get(uri, headers: _reqHeaders());
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-workers');
+    }
+    final decoded = jsonDecode(r.body);
+    if (decoded is! List) return [];
+    return decoded
+        .map(
+          (e) => SelfWorkerModel.fromMap(Map<String, dynamic>.from(e as Map)),
+        )
+        .toList();
+  }
+
+  Future<SelfWorkerModel> createSelfWorker({
+    required int actorUserId,
+    required String name,
+    required String specialty,
+  }) async {
+    final uri = Uri.parse(_path('self-workers'));
+    final r = await http.post(
+      uri,
+      body: jsonEncode({
+        'actorUserId': actorUserId,
+        'name': name,
+        'specialty': specialty,
+      }),
+      headers: _reqHeaders({'Content-Type': 'application/json'}),
+    );
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-workers');
+    }
+    final map = Map<String, dynamic>.from(jsonDecode(r.body) as Map);
+    return SelfWorkerModel.fromMap(map);
+  }
+
+  Future<SelfWorkerModel> updateSelfWorker({
+    required int actorUserId,
+    required int id,
+    required String name,
+    required String specialty,
+  }) async {
+    final uri = Uri.parse(_path('self-workers/$id'));
+    final r = await http.put(
+      uri,
+      body: jsonEncode({
+        'actorUserId': actorUserId,
+        'name': name,
+        'specialty': specialty,
+      }),
+      headers: _reqHeaders({'Content-Type': 'application/json'}),
+    );
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-workers/$id');
+    }
+    final map = Map<String, dynamic>.from(jsonDecode(r.body) as Map);
+    return SelfWorkerModel.fromMap(map);
+  }
+
+  Future<SelfWorkerModel> setSelfWorkerActive({
+    required int actorUserId,
+    required int id,
+    required bool isActive,
+  }) async {
+    final uri = Uri.parse(_path('self-workers/$id/active'));
+    final r = await http.patch(
+      uri,
+      body: jsonEncode({
+        'actorUserId': actorUserId,
+        'isActive': isActive,
+      }),
+      headers: _reqHeaders({'Content-Type': 'application/json'}),
+    );
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-workers/$id/active');
+    }
+    final map = Map<String, dynamic>.from(jsonDecode(r.body) as Map);
+    return SelfWorkerModel.fromMap(map);
   }
 
   Future<List<SupervisorModel>> getSupervisors() async {
