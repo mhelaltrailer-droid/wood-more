@@ -1462,6 +1462,54 @@ class ApiStorageService {
         .toList();
   }
 
+  /// تقرير الذاتي — فلترة من/إلى + عامل/تخصص/مشروع/حالة مع أحدث تنفيذ.
+  Future<List<SelfPlanModel>> getSelfPlansReport({
+    required int actorUserId,
+    required String from,
+    required String to,
+    int? workerId,
+    String? specialty,
+    int? projectId,
+    String? projectName,
+    String? status,
+    bool includePhotos = false,
+  }) async {
+    final params = <String, String>{
+      'actorUserId': actorUserId.toString(),
+      'from': from,
+      'to': to,
+    };
+    if (workerId != null && workerId > 0) {
+      params['workerId'] = workerId.toString();
+    }
+    final spec = specialty?.trim().toUpperCase();
+    if (spec == 'HDF' || spec == 'WPC') params['specialty'] = spec!;
+    if (projectId != null && projectId > 0) {
+      params['projectId'] = projectId.toString();
+    } else if (projectName != null && projectName.trim().isNotEmpty) {
+      params['project'] = projectName.trim();
+    }
+    final st = status?.trim().toLowerCase();
+    if (st == 'pending' || st == 'confirmed' || st == 'cancelled') {
+      params['status'] = st!;
+    }
+    if (includePhotos) params['includePhotos'] = '1';
+    final uri = Uri.parse(_path('self-plans/report')).replace(
+      queryParameters: params,
+    );
+    final r = await http.get(uri, headers: _reqHeaders());
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-plans/report');
+    }
+    final decoded = jsonDecode(r.body);
+    if (decoded is! List) return [];
+    return decoded
+        .map(
+          (e) => SelfPlanModel.fromMap(Map<String, dynamic>.from(e as Map)),
+        )
+        .toList();
+  }
+
   Future<SelfPlanModel> getSelfPlan({
     required int actorUserId,
     required int id,

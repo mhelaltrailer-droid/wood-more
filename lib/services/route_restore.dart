@@ -24,6 +24,7 @@ import '../screens/weekly_report_screen.dart';
 import '../screens/icons_control_screen.dart';
 import '../screens/document_control_hub_screen.dart';
 import '../screens/self_exec_hub_screen.dart';
+import '../screens/self_exec_reports_screen.dart';
 import '../screens/self_workers_screen.dart';
 import '../screens/self_tomorrow_plan_screen.dart';
 import '../screens/self_today_plan_screen.dart';
@@ -141,6 +142,8 @@ Widget? getScreenForRoute(String name, UserModel user) {
       return DocumentControlHubScreen(currentUser: user);
     case 'self-exec-hub':
       return SelfExecHubScreen(currentUser: user);
+    case 'self-exec-reports':
+      return SelfExecReportsScreen(currentUser: user);
     case 'self-workers':
       return SelfWorkersScreen(currentUser: user);
     case 'self-tomorrow-plan':
