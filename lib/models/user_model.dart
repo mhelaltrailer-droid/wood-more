@@ -16,7 +16,7 @@ class UserModel {
   static const String qsRoleLabel = 'QS';
   static const String financeRoleLabel = 'Finance';
   static const String purchaserRoleLabel = 'Purchaser';
-  static const String primaryAppAdminEmail = 'mouhammedhelal@gmail.com';
+  static const String primaryAppAdminEmail = 'mouhammed.helal@gmail.com';
   /// محاسب Invoices (Owner) — Ah.Amin فقط من دور المحاسب.
   static const String invoicesOwnerAccountantEmail = 'ah-amin';
 
@@ -94,7 +94,7 @@ class UserModel {
       isSiteEngineerManager || isProjectsManager;
 
   /// أيقونة Meetings + جرس إشعارات الاجتماعات في الشاشة الرئيسية.
-  /// للأدمن: المسؤول الرئيسي فقط (mouhammedhelal@gmail.com).
+  /// للأدمن: المسؤول الرئيسي فقط (mouhammed.helal@gmail.com).
   bool get canAccessMeetings =>
       isOpCoordinator ||
       isOperationManager ||

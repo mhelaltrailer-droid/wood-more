@@ -52,7 +52,7 @@
 | Hamza | hamzamhamad704@gmail.com | مهندس موقع |
 | Gohary | mohamedelgohary371@gmail.com | مهندس موقع |
 | Amr | amrelshabrawy55@gmail.com | مهندس موقع |
-| Hassan | mouhammed.helal@gmail.com | مهندس موقع |
+| Hassan | hassan.site@example.com | مهندس موقع |
 | Helal | mouhamedhelal.cor@gmail.com | مدير مهندسين |
 | Shams | islam.shams2050@gmail.com | مدير مهندسين |
 | Abdrhman | AbdelrhmanEllaithy828@gmail.com | مدير مهندسين |

@@ -2,7 +2,7 @@ import '../models/user_model.dart';
 import 'auth_persistence.dart';
 import 'storage_service.dart';
 
-const String maintenanceBypassEmail = 'mouhammedhelal@gmail.com';
+const String maintenanceBypassEmail = 'mouhammed.helal@gmail.com';
 
 bool isMaintenanceBypassEmail(String? email) =>
     (email ?? '').trim().toLowerCase() == maintenanceBypassEmail;
