@@ -1,8 +1,8 @@
 /**
- * View as — للمسؤول الأساسي (mouhammed.helal@gmail.com) فقط.
+ * View as — للمسؤول الأساسي (PRIMARY_ADMIN_EMAIL) فقط.
  * الهيدر: X-View-As-Role + X-Requester-User-Id
  */
-const PRIMARY_APP_ADMIN_EMAIL = 'mouhammed.helal@gmail.com';
+const PRIMARY_APP_ADMIN_EMAIL = require('./primary_admin').PRIMARY_ADMIN_EMAIL;
 
 const VIEW_AS_ALLOWED_ROLES = new Set([
   'site_engineer',

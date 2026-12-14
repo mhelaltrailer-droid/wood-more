@@ -94,7 +94,7 @@ app.use(express.json({ limit: '120mb' }));
 // احجب بوتات/ماسحات مبكراً — بدون لمس Neon.
 app.use(noiseGuard);
 app.use(attachViewAsHeaders);
-const PRIMARY_APP_ADMIN_EMAIL = 'mouhammed.helal@gmail.com';
+const PRIMARY_APP_ADMIN_EMAIL = require('./primary_admin').PRIMARY_ADMIN_EMAIL;
 const SEM_LIKE_ROLES = ['site_engineer_manager', 'projects_manager'];
 function isSemLikeRole(role) {
   return SEM_LIKE_ROLES.includes(String(role || '').trim());
@@ -346,7 +346,7 @@ async function ensureShopDarwingNotificationsTable() {
   }
 }
 
-const REPORTS_SYS_PRIMARY_ADMIN_EMAIL = 'mouhammed.helal@gmail.com';
+const REPORTS_SYS_PRIMARY_ADMIN_EMAIL = PRIMARY_APP_ADMIN_EMAIL;
 const REPORTS_SYS_MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 const REPORTS_SYS_TYPES = ['تقرير معاينة', 'تقرير إثبات حالة', 'تقرير تلفيات', 'تقرير عطلة', 'استلام /معاينة خامات'];
 
@@ -2827,7 +2827,7 @@ app.post('/auth/login', async (req, res) => {
     const emailNorm = (email || '').trim().toLowerCase();
     const pwd = (password || '').trim();
     if (!emailNorm || !pwd) return res.status(400).json({ error: 'email and password required' });
-    const lockEmailBypass = 'mouhammed.helal@gmail.com';
+    const lockEmailBypass = PRIMARY_APP_ADMIN_EMAIL;
     const isLocked = await readSystemLocked();
     const row = await findUserForLogin(emailNorm);
     if (isLocked) {
@@ -2847,7 +2847,14 @@ app.post('/auth/login', async (req, res) => {
     if (!check.ok) return res.status(401).json(null);
     // قيمة قديمة plaintext وطابقت: حوّلها لـ bcrypt فوراً (best-effort).
     if (check.rehash) await rehashPlaintext(pool, row.id, row.password, pwd);
-    const out = { id: parseInt(row.id), name: row.name, email: row.email, role: row.role };
+    const out = {
+      id: parseInt(row.id),
+      name: row.name,
+      email: row.email,
+      role: row.role,
+      // الخادم هو اللي يحدد مين المسؤول الأساسي (التطبيق ما بيعرفش الإيميل).
+      isPrimaryAdmin: String(row.email || '').trim().toLowerCase() === PRIMARY_APP_ADMIN_EMAIL,
+    };
     try {
       const session = await createSession(pool, out.id);
       out.token = session.token;
@@ -2986,7 +2993,7 @@ app.put('/home-icons-visibility/:role', async (req, res) => {
     if (!allowedRoles.has(role)) return res.status(400).json({ error: 'invalid role' });
 
     const requesterEmail = req.authUser ? req.authUser.emailNorm : '';
-    if (requesterEmail !== 'mouhammed.helal@gmail.com') {
+    if (requesterEmail !== PRIMARY_APP_ADMIN_EMAIL) {
       return res.status(403).json({ error: 'forbidden' });
     }
     const icons = req.body?.icons;
@@ -3025,7 +3032,13 @@ app.get('/users/by-email', async (req, res) => {
     const r = await pool.query('SELECT id, name, email, role FROM users WHERE email = $1', [email]);
     if (r.rows.length === 0) return res.json(null);
     const row = r.rows[0];
-    res.json({ id: parseInt(row.id), name: row.name, email: row.email, role: row.role });
+    res.json({
+      id: parseInt(row.id),
+      name: row.name,
+      email: row.email,
+      role: row.role,
+      isPrimaryAdmin: email === PRIMARY_APP_ADMIN_EMAIL,
+    });
   } catch (e) {
     res.status(500).json({ error: String(e.message) });
   }
@@ -8688,7 +8701,7 @@ app.get('/executed-plans/postponed-reopens', async (req, res) => {
 app.get('/executed-plans/daily-summary', async (req, res) => {
   try {
     const requesterEmail = String(req.query.requesterEmail || '').trim().toLowerCase();
-    if (requesterEmail !== 'mouhammed.helal@gmail.com') {
+    if (requesterEmail !== PRIMARY_APP_ADMIN_EMAIL) {
       return res.status(403).json({ error: 'forbidden' });
     }
     const dateStr = String(req.query.date || '').trim();
@@ -9637,160 +9650,6 @@ async function ensureClearDeliveryPermitImages() {
   `);
 }
 
-const PRIMARY_ADMIN_EMAIL_OLD = 'mouhammed' + 'helal@gmail.com';
-const PRIMARY_ADMIN_EMAIL_NEW = 'mouhammed.helal@gmail.com';
-
-function primaryAdminDbHostOnly() {
-  if (databaseUrl) {
-    try {
-      return new URL(databaseUrl).hostname;
-    } catch (_) {
-      return 'unknown';
-    }
-  }
-  return String(poolConfig.host || process.env.PGHOST || 'localhost');
-}
-
-/**
- * تصحيح إيميل المسؤول الأساسي: mouhammedhelal@ → mouhammed.helal@
- * - لو الإيميل الجديد مستخدم بواسطة حساب غير app_admin (Hassan) والحساب القديم موجود: يُحذف الحساب المتعارض.
- * - ثم يُعاد تسمية حساب المسؤول الأساسي. كل شيء في transaction واحدة، وidempotent.
- */
-async function ensurePrimaryAdminEmailFix() {
-  const P = '[primary-admin-email]';
-  const client = await pool.connect();
-  try {
-    let dbName = '?';
-    try {
-      const d = await client.query('SELECT current_database() AS db');
-      dbName = d.rows[0] && d.rows[0].db;
-    } catch (_) {}
-    console.log(P + ' start: db_host=' + primaryAdminDbHostOnly() + ' database=' + dbName);
-
-    const OLD = PRIMARY_ADMIN_EMAIL_OLD;
-    const NEW = PRIMARY_ADMIN_EMAIL_NEW;
-    await client.query('BEGIN');
-    // الـ trigger (primary-admin-lock) قد يكون مفعّلاً: هذه الـ migration هي المسار الوحيد المسموح له بالتجاوز.
-    await enableBypassInTransaction(client);
-    const a = await client.query(
-      'SELECT id, name, role FROM users WHERE lower(trim(email)) = $1 ORDER BY id LIMIT 1 FOR UPDATE',
-      [OLD],
-    );
-    let b = await client.query(
-      'SELECT id, name, role FROM users WHERE lower(trim(email)) = $1 ORDER BY id LIMIT 1 FOR UPDATE',
-      [NEW],
-    );
-    const A = a.rows[0] || null;
-    let B = b.rows[0] || null;
-    console.log(
-      P + ' found: old=' + (A ? 'id ' + A.id + ' role ' + A.role : 'none') +
-        ', new=' + (B ? 'id ' + B.id + ' role ' + B.role : 'none'),
-    );
-
-    if (A && B) {
-      if (String(B.role || '').trim() === 'app_admin') {
-        await client.query('ROLLBACK');
-        console.error(
-          P + ' ERROR: both old and new emails belong to app_admin accounts (old id=' + A.id +
-            ', new id=' + B.id + '). Nothing deleted or renamed.',
-        );
-        return;
-      }
-      // حذف الحساب المتعارض (Hassan) مع ارتباطاته — نفس مسار حذف المستخدم في التطبيق
-      const bid = B.id;
-      await deleteUserAndDependencies(client, bid);
-      const extraDeletes = [
-        'DELETE FROM shop_darwing_notifications WHERE recipient_user_id = $1',
-        'DELETE FROM meeting_notifications WHERE recipient_user_id = $1',
-        'DELETE FROM ms_sd_records WHERE user_id = $1',
-        'DELETE FROM mos_itp_records WHERE user_id = $1',
-        'DELETE FROM operation_reports WHERE user_id = $1',
-        'DELETE FROM app_release_downloads WHERE user_id = $1',
-        'UPDATE meetings SET created_by_user_id = $2 WHERE created_by_user_id = $1',
-        'UPDATE meeting_files SET uploaded_by_user_id = $2 WHERE uploaded_by_user_id = $1',
-        'UPDATE shop_drawings SET created_by_user_id = $2 WHERE created_by_user_id = $1',
-        'UPDATE shop_drawings SET current_assignee_user_id = NULL WHERE current_assignee_user_id = $1',
-        'DELETE FROM shop_drawing_actions WHERE actor_user_id = $1',
-        'UPDATE reports_sys SET created_by_user_id = $2 WHERE created_by_user_id = $1',
-        'UPDATE reports_sys SET current_assignee_user_id = NULL WHERE current_assignee_user_id = $1',
-        'DELETE FROM reports_sys_actions WHERE actor_user_id = $1 OR from_user_id = $1 OR to_user_id = $1',
-        'UPDATE expense_statements SET submitter_user_id = $2 WHERE submitter_user_id = $1',
-        'UPDATE expense_statements SET balance_user_id = $2 WHERE balance_user_id = $1',
-        'UPDATE expense_statements SET responded_by_user_id = NULL WHERE responded_by_user_id = $1',
-        'UPDATE notifications SET actor_user_id = NULL WHERE actor_user_id = $1',
-        'UPDATE engineer_custody SET actor_user_id = NULL WHERE actor_user_id = $1',
-        'UPDATE self_workers SET created_by = NULL WHERE created_by = $1',
-        'UPDATE self_plans SET created_by = NULL WHERE created_by = $1',
-        'UPDATE self_plan_executions SET confirmed_by = NULL WHERE confirmed_by = $1',
-        'UPDATE invoices_owner SET created_by_user_id = $2 WHERE created_by_user_id = $1',
-        'UPDATE invoices_owner SET current_assignee_user_id = NULL WHERE current_assignee_user_id = $1',
-        'DELETE FROM invoices_owner_actions WHERE actor_user_id = $1',
-        'DELETE FROM invoices_owner_notifications WHERE recipient_user_id = $1',
-        'UPDATE invoices_owner_monthly_checklist_projects SET added_by_user_id = NULL WHERE added_by_user_id = $1',
-      ];
-      let sp = 0;
-      for (const sql of extraDeletes) {
-        sp += 1;
-        const name = 'pae_sp_' + sp;
-        await client.query('SAVEPOINT ' + name);
-        try {
-          const params = sql.includes('$2') ? [bid, A.id] : [bid];
-          await client.query(sql, params);
-          await client.query('RELEASE SAVEPOINT ' + name);
-        } catch (_) {
-          await client.query('ROLLBACK TO SAVEPOINT ' + name);
-        }
-      }
-      await client.query('DELETE FROM users WHERE id = $1', [bid]);
-      console.log(
-        P + ' deleted conflicting user id=' + bid + ' name=' + B.name + ' role=' + B.role,
-      );
-      B = null;
-    }
-
-    if (A && !B) {
-      await client.query('UPDATE users SET email = $1 WHERE id = $2', [NEW, A.id]);
-      const optional = [
-        ['activity_logs', 'UPDATE activity_logs SET user_email = $1 WHERE lower(trim(user_email)) = $2'],
-        ['app_releases', 'UPDATE app_releases SET uploaded_by_email = $1 WHERE lower(trim(uploaded_by_email)) = $2'],
-      ];
-      let sp = 100;
-      for (const [label, sql] of optional) {
-        sp += 1;
-        const name = 'pae_sp_' + sp;
-        await client.query('SAVEPOINT ' + name);
-        try {
-          const r = await client.query(sql, [NEW, OLD]);
-          await client.query('RELEASE SAVEPOINT ' + name);
-          console.log(P + ' updated ' + label + ' rows=' + r.rowCount);
-        } catch (e) {
-          await client.query('ROLLBACK TO SAVEPOINT ' + name);
-          console.log(P + ' skipped ' + label + ': ' + (e && e.message ? e.message : e));
-        }
-      }
-      await client.query('COMMIT');
-      console.log(P + ' renamed primary admin id=' + A.id);
-      return;
-    }
-
-    await client.query('COMMIT');
-    if (!A && B && String(B.role || '').trim() === 'app_admin') {
-      console.log(P + ' already migrated');
-    } else if (!A && B) {
-      console.warn(P + ' old admin not found; new email held by non-admin id=' + B.id + ' role=' + B.role + ' — left untouched');
-    } else {
-      console.warn(P + ' primary admin not found under old or new email');
-    }
-  } catch (e) {
-    try {
-      await client.query('ROLLBACK');
-    } catch (_) {}
-    console.error(P + ' failed (rolled back):', e && e.message ? e.message : e);
-  } finally {
-    client.release();
-  }
-}
-
 async function runStartupMigrations() {
   const steps = [
     ensurePasswordColumn,
@@ -9831,8 +9690,7 @@ async function runStartupMigrations() {
     ensureRemoveDuplicateUser683,
     ensureLocationWithdrawalPermitsOnR2,
     ensureClearDeliveryPermitImages,
-    ensurePrimaryAdminEmailFix,
-    // بعد إصلاح البريد: قفل حساب المسؤول الرئيسي على مستوى القاعدة.
+    // قفل حساب المسؤول الرئيسي على مستوى القاعدة (الإيميل من PRIMARY_ADMIN_EMAIL).
     () => ensurePrimaryAdminLock(pool),
   ];
   for (const step of steps) {

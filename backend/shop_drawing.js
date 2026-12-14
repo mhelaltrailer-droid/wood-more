@@ -9,7 +9,7 @@ const {
 } = require('./lib/r2');
 
 const SHOP_DRAWING_PM_EMAIL = 'abdelrhmanellaithy828@gmail.com';
-const SHOP_DRAWING_PRIMARY_ADMIN_EMAIL = 'mouhammed.helal@gmail.com';
+const SHOP_DRAWING_PRIMARY_ADMIN_EMAIL = require('./primary_admin').PRIMARY_ADMIN_EMAIL;
 const SHOP_DRAWING_PROJECTS_MANAGER_ROLE = 'projects_manager';
 const SHOP_DRAWING_STORAGE_DB = 'db';
 const SHOP_DRAWING_STORAGE_R2 = 'r2';

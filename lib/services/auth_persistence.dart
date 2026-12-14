@@ -68,6 +68,7 @@ Future<UserModel?> getStoredUser() async {
           name: map['name'] as String,
           email: map['email'] as String,
           role: map['role'] as String,
+          isPrimaryAdmin: map['isPrimaryAdmin'] == true,
         );
         await saveCurrentUser(user, await getLastRoute());
         await removeAuthStorageValue(_keyCurrentUserLegacy);
@@ -88,6 +89,7 @@ Future<UserModel?> getStoredUser() async {
       name: userMap['name'] as String,
       email: userMap['email'] as String,
       role: userMap['role'] as String,
+      isPrimaryAdmin: userMap['isPrimaryAdmin'] == true,
     );
   } catch (_) {
     return null;

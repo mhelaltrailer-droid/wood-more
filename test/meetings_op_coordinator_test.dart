@@ -58,8 +58,9 @@ void main() {
     final primary = UserModel(
       id: 2,
       name: 'Admin',
-      email: UserModel.primaryAppAdminEmail,
+      email: 'primary.admin@example.test',
       role: 'app_admin',
+      isPrimaryAdmin: true,
     );
     expect(primary.canAccessMeetings, isTrue);
     expect(primary.canUseMeetingsNotification, isTrue);

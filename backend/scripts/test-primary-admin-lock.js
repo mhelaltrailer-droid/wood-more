@@ -1,8 +1,9 @@
 /* Run: node backend/scripts/test-primary-admin-lock.js  (no DB needed — fake pool) */
 const assert = require('assert');
+process.env.PRIMARY_ADMIN_EMAIL = 'primary.admin@example.test';
 const L = require('../primary_admin_lock');
 
-const PRIMARY = 'mouhammed.helal@gmail.com';
+const PRIMARY = 'primary.admin@example.test';
 const PID = 13;
 const PNAME = 'محمد هلال';
 const INFO = { id: PID, name: PNAME, email: PRIMARY };
@@ -50,7 +51,7 @@ const authReq = (email, id, extra = {}) => ({
 (async () => {
   // ——— isPrimaryViewer: التوكن فقط ———
   assert.strictEqual(L.isPrimaryViewer(authReq(PRIMARY, PID)), true);
-  assert.strictEqual(L.isPrimaryViewer(authReq('  Mouhammed.Helal@Gmail.com ', PID)), true);
+  assert.strictEqual(L.isPrimaryViewer(authReq('  Primary.Admin@Example.Test ', PID)), true);
   assert.strictEqual(L.isPrimaryViewer(authReq('shams', 5)), false);
   assert.strictEqual(L.isPrimaryViewer({ query: { requesterEmail: PRIMARY }, body: { requesterEmail: PRIMARY } }), false, 'legacy/spoofed email is not primary');
 
@@ -238,9 +239,24 @@ const authReq = (email, id, extra = {}) => ({
     assert.ok(!out2.includes('[primary-admin-lock] ok'));
   }
   // ثوابت الـ SQL
-  assert.ok(L.GUARD_FUNCTION_SQL.includes("'" + PRIMARY + "'"));
-  assert.ok(L.GUARD_FUNCTION_SQL.includes("current_setting('app.primary_admin_change', true)"));
+  assert.ok(L.guardFunctionSql(PRIMARY).includes("'" + PRIMARY + "'"));
+  assert.ok(L.guardFunctionSql(PRIMARY).includes("current_setting('app.primary_admin_change', true)"));
   assert.strictEqual(L.BYPASS_SETTING, 'app.primary_admin_change');
+  // escaping + fail-safe لو المتغير مش متضبط
+  assert.ok(L.guardFunctionSql("o'x@y.test").includes("= 'o''x@y.test' THEN"));
+  assert.throws(() => L.guardFunctionSql('a$b@y.test'));
+  {
+    const { spawnSync } = require('child_process');
+    const env = { ...process.env };
+    delete env.PRIMARY_ADMIN_EMAIL;
+    const code =
+      "const L=require('../primary_admin_lock');" +
+      "let used=false;L.ensurePrimaryAdminLock({connect(){used=true;throw new Error('no')}}).then(()=>{" +
+      "process.exit(used||L.isPrimaryEmail('')||L.isPrimaryEmail('x')?1:0)})";
+    const r = spawnSync(process.execPath, ['-e', code], { cwd: __dirname, env, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.stderr.includes('[primary-admin] PRIMARY_ADMIN_EMAIL not set'));
+  }
 
   console.log('test-primary-admin-lock: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

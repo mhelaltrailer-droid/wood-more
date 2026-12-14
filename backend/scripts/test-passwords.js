@@ -1,9 +1,10 @@
 /* Run: node backend/scripts/test-passwords.js  (no DB needed — fake pool) */
 const assert = require('assert');
+process.env.PRIMARY_ADMIN_EMAIL = 'primary.admin@example.test';
 const P = require('../passwords');
 const A = require('../auth_tokens');
 
-const PRIMARY = 'mouhammed.helal@gmail.com';
+const PRIMARY = 'primary.admin@example.test';
 
 function fakeDb(initialUsers) {
   const users = initialUsers.map((u) => ({ ...u }));

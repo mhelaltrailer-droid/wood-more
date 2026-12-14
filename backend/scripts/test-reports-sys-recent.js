@@ -4,7 +4,8 @@
  * - delete restricted to primary admin email
  */
 const BASE = process.env.API_BASE || 'http://127.0.0.1:3000';
-const PRIMARY_EMAIL = 'mouhammed.helal@gmail.com';
+const PRIMARY_EMAIL = process.env.PRIMARY_ADMIN_EMAIL;
+if (!PRIMARY_EMAIL) throw new Error('set PRIMARY_ADMIN_EMAIL');
 
 async function get(path) {
   const r = await fetch(`${BASE}${path}`);

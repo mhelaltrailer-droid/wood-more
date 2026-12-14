@@ -1,5 +1,6 @@
 /* Run: node backend/scripts/test-auth-tokens.js  (no DB needed — fake pool) */
 const assert = require('assert');
+process.env.PRIMARY_ADMIN_EMAIL = 'primary.admin@example.test';
 const A = require('../auth_tokens');
 
 function fakePool(users) {
@@ -41,7 +42,7 @@ const mkReq = (method, path, opts = {}) => ({ method, path, headers: opts.header
 (async () => {
   // Plain-username "emails" like "shams" must work unchanged (no email validation).
   const users = [
-    { id: 13, name: 'Admin', email: 'mouhammed.helal@gmail.com', role: 'app_admin' },
+    { id: 13, name: 'Admin', email: 'primary.admin@example.test', role: 'app_admin' },
     { id: 7, name: 'Shams', email: 'shams', role: 'operation_manager' },
   ];
   const pool = fakePool(users);
@@ -56,7 +57,7 @@ const mkReq = (method, path, opts = {}) => ({ method, path, headers: opts.header
   assert.strictEqual(pool.sessions[0].token_hash, A.hashToken(token));
 
   // token wins over spoofed requester fields
-  let req = mkReq('GET', '/users', { headers: { authorization: 'Bearer ' + token }, query: { requesterEmail: 'mouhammed.helal@gmail.com', actorUserId: '13' } });
+  let req = mkReq('GET', '/users', { headers: { authorization: 'Bearer ' + token }, query: { requesterEmail: 'primary.admin@example.test', actorUserId: '13' } });
   let out = await run(mwAfter, req);
   assert.ok(out.next);
   assert.strictEqual(req.authUser.id, 7);

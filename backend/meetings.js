@@ -11,7 +11,7 @@ const {
 const MEETING_STORAGE_DB = 'db';
 const MEETING_STORAGE_R2 = 'r2';
 
-const PRIMARY_APP_ADMIN_EMAIL = 'mouhammed.helal@gmail.com';
+const PRIMARY_APP_ADMIN_EMAIL = require('./primary_admin').PRIMARY_ADMIN_EMAIL;
 
 const MEETINGS_ROLES = [
   'op_coordinator',

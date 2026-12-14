@@ -10,7 +10,7 @@
  *    - يُحجب بريده.
  */
 
-const PRIMARY_ADMIN_EMAIL = 'mouhammed.helal@gmail.com';
+const { PRIMARY_ADMIN_EMAIL, PRIMARY_ADMIN_EMAIL_SET } = require('./primary_admin');
 const HIDDEN_LABEL = 'الإدارة';
 const BYPASS_SETTING = 'app.primary_admin_change';
 const LOG_PREFIX = '[primary-admin-lock]';
@@ -31,14 +31,27 @@ function isPrimaryViewer(req) {
 
 // ——— 1) trigger ———
 
-const GUARD_FUNCTION_SQL = `
+/** الإيميل يدخل الـ SQL كـ literal مُهرَّب (من متغير البيئة فقط، مش من مدخل مستخدم). */
+function sqlLiteral(v) {
+  return "'" + String(v).replace(/'/g, "''") + "'";
+}
+
+/** نص دالة الـ trigger لإيميل معيّن (مُهرَّب). بيرمي خطأ لو الإيميل فيه حروف مش آمنة داخل dollar-quoting. */
+function guardFunctionSql(email) {
+  if (email.includes('\\') || email.includes('$') || email.includes(String.fromCharCode(0))) {
+    throw new Error('unsafe PRIMARY_ADMIN_EMAIL');
+  }
+  return GUARD_FUNCTION_TEMPLATE.replace('__PRIMARY_EMAIL__', () => sqlLiteral(email));
+}
+
+const GUARD_FUNCTION_TEMPLATE = `
 CREATE OR REPLACE FUNCTION wm_primary_admin_guard() RETURNS trigger AS $fn$
 BEGIN
   IF COALESCE(current_setting('app.primary_admin_change', true), '') = 'on' THEN
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
   END IF;
-  IF lower(btrim(OLD.email)) = '${PRIMARY_ADMIN_EMAIL}' THEN
+  IF lower(btrim(OLD.email)) = __PRIMARY_EMAIL__ THEN
     IF TG_OP = 'DELETE' THEN
       RAISE EXCEPTION 'primary admin account is locked: delete is not allowed'
         USING ERRCODE = 'insufficient_privilege';
@@ -60,14 +73,26 @@ const CREATE_TRIGGER_SQL =
   'CREATE TRIGGER wm_primary_admin_guard_trg BEFORE UPDATE OR DELETE ON users ' +
   'FOR EACH ROW EXECUTE FUNCTION wm_primary_admin_guard()';
 
-/** Idempotent. يُشغَّل بعد ensurePrimaryAdminEmailFix. */
+/** Idempotent. */
 async function ensurePrimaryAdminLock(pool) {
+  if (!PRIMARY_ADMIN_EMAIL_SET) {
+    // fail-safe: لا نمسّ الـ trigger الحالي (لا نحذفه ولا نستبدله بإيميل فاضي).
+    console.error(LOG_PREFIX + ' PRIMARY_ADMIN_EMAIL not set — existing DB trigger left as-is');
+    return;
+  }
+  let guardSql;
+  try {
+    guardSql = guardFunctionSql(PRIMARY_ADMIN_EMAIL);
+  } catch (e) {
+    console.error(LOG_PREFIX + ' ' + e.message + ' — existing DB trigger left as-is');
+    return;
+  }
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     // يمنع سباق CREATE OR REPLACE بين instances تشتغل migrations في نفس الوقت.
     await client.query('SELECT pg_advisory_xact_lock(7340211)');
-    await client.query(GUARD_FUNCTION_SQL);
+    await client.query(guardSql);
     await client.query(DROP_TRIGGER_SQL);
     await client.query(CREATE_TRIGGER_SQL);
     await client.query('COMMIT');
@@ -318,7 +343,7 @@ module.exports = {
   PRIMARY_ADMIN_EMAIL,
   HIDDEN_LABEL,
   BYPASS_SETTING,
-  GUARD_FUNCTION_SQL,
+  guardFunctionSql,
   DROP_TRIGGER_SQL,
   CREATE_TRIGGER_SQL,
   isPrimaryEmail,

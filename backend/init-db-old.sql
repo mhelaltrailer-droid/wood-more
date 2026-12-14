@@ -337,7 +337,7 @@ INSERT INTO users (name, email, role, password) VALUES
   ('Helal', 'mouhamedhelal.cor@gmail.com', 'site_engineer_manager', '0000'),
   ('Shams', 'islam.shams2050@gmail.com', 'site_engineer_manager', '0000'),
   ('Abdrhman', 'AbdelrhmanEllaithy828@gmail.com', 'site_engineer_manager', '0000'),
-  ('مسؤول التطبيق', 'mouhammed.helal@gmail.com', 'app_admin', '0000'),
+  ('مسؤول التطبيق', 'primary.admin@example.test', 'app_admin', '0000'),
   ('Helal', 'h@h.com', 'app_admin', '123'),
   ('account manager', 'Account@gmail.com', 'accountant', '0000'),
   ('Cipherpath', 'cipherpath@proton.me', 'app_admin', '0000'),
