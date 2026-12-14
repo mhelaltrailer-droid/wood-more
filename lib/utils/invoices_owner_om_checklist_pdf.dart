@@ -22,6 +22,7 @@ Future<void> shareInvoicesOwnerOmChecklistPdf({
   List<InvoicesOwnerActionModel> actions = const [],
   int? invoiceId,
   String? verifyToken,
+  bool isFullyApproved = false,
 }) async {
   final fontBase = await PdfGoogleFonts.tajawalRegular();
   final fontBold = await PdfGoogleFonts.tajawalBold();
@@ -106,20 +107,29 @@ Future<void> shareInvoicesOwnerOmChecklistPdf({
                         height: 72,
                       ),
                       pw.SizedBox(height: 4),
-                      pw.Row(
-                        mainAxisSize: pw.MainAxisSize.min,
-                        children: [
-                          _verifiedBadgeIcon(),
-                          pw.SizedBox(width: 4),
-                          pw.Text(
-                            'معتمد',
-                            style: pw.TextStyle(
-                              fontSize: 9,
-                              fontWeight: pw.FontWeight.bold,
-                              color: const PdfColor.fromInt(0xFF1877F2),
+                      pw.SizedBox(
+                        width: 72,
+                        child: pw.Row(
+                          mainAxisAlignment: pw.MainAxisAlignment.center,
+                          children: [
+                            pw.Flexible(
+                              child: pw.Text(
+                                projectLabel,
+                                textAlign: pw.TextAlign.center,
+                                maxLines: 2,
+                                style: pw.TextStyle(
+                                  fontSize: 8,
+                                  fontWeight: pw.FontWeight.bold,
+                                  color: _brandGreenMid,
+                                ),
+                              ),
                             ),
-                          ),
-                        ],
+                            if (isFullyApproved) ...[
+                              pw.SizedBox(width: 3),
+                              _verifiedBadgeIcon(),
+                            ],
+                          ],
+                        ),
                       ),
                     ],
                   ),
