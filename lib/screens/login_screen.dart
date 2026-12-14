@@ -44,9 +44,9 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final email = _emailController.text.trim().toLowerCase();
       // الخادم هو اللي يحدد المسؤول الأساسي: لو النظام مقفول يرد 423 لأي حد غيره.
-      UserModel? user;
+      UserModel? loginResult;
       try {
-        user = await _db.validateLogin(email, _passwordController.text.trim());
+        loginResult = await _db.validateLogin(email, _passwordController.text.trim());
       } catch (e) {
         if (!e.toString().contains('System Locked')) rethrow;
         if (!mounted) return;
@@ -57,6 +57,7 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
       if (!mounted) return;
+      final user = loginResult;
 
       if (user == null) {
         setState(() {
