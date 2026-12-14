@@ -292,6 +292,7 @@ class _InvoicesOwnerDetailScreenState extends State<InvoicesOwnerDetailScreen> {
         actions: invoice.pathActions,
         invoiceId: invoice.id,
         verifyToken: invoice.verifyToken,
+        isFullyApproved: invoice.status == invoicesOwnerStatusApproved,
       );
     } catch (e) {
       if (!mounted) return;
@@ -821,24 +822,33 @@ class _InvoicesOwnerDetailScreenState extends State<InvoicesOwnerDetailScreen> {
                             size: 60,
                           ),
                         ),
-                        if (isFullyApproved) ...[
-                          const SizedBox(height: 4),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
+                        const SizedBox(height: 4),
+                        SizedBox(
+                          width: 70,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              _buildVerifiedBadgeIcon(),
-                              const SizedBox(width: 4),
-                              const Text(
-                                'معتمد',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF1877F2),
+                              Flexible(
+                                child: Text(
+                                  d.projectName.trim().isEmpty
+                                      ? '—'
+                                      : d.projectName.trim(),
+                                  textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
+                              if (isFullyApproved) ...[
+                                const SizedBox(width: 4),
+                                _buildVerifiedBadgeIcon(),
+                              ],
                             ],
                           ),
-                        ],
+                        ),
                       ],
                     ),
                   ),
