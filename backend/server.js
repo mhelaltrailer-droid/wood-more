@@ -66,6 +66,18 @@ const {
   callerUserId,
   createAuthMiddleware,
 } = require('./auth_tokens');
+const {
+  hashPassword,
+  verifyPassword,
+  burnPasswordCheck,
+  rehashPlaintext,
+  migratePasswords,
+  ensurePasswordResetRequestsTable,
+  requestPasswordReset,
+  createIpLimiter,
+  clientIp,
+  MAX_PASSWORD_BYTES,
+} = require('./passwords');
 
 const app = express();
 app.use(cors());
@@ -2813,9 +2825,14 @@ app.post('/auth/login', async (req, res) => {
         });
       }
     }
-    if (!row) return res.status(401).json(null);
-    const stored = (row.password || '0000').trim();
-    if (stored !== pwd) return res.status(401).json(null);
+    if (!row) {
+      await burnPasswordCheck(pwd);
+      return res.status(401).json(null);
+    }
+    const check = await verifyPassword(row.password, pwd);
+    if (!check.ok) return res.status(401).json(null);
+    // قيمة قديمة plaintext وطابقت: حوّلها لـ bcrypt فوراً (best-effort).
+    if (check.rehash) await rehashPlaintext(pool, row.id, row.password, pwd);
     const out = { id: parseInt(row.id), name: row.name, email: row.email, role: row.role };
     try {
       const session = await createSession(pool, out.id);
@@ -2829,6 +2846,22 @@ app.post('/auth/login', async (req, res) => {
   } catch (e) {
     res.status(500).json({ error: String(e.message) });
   }
+});
+
+// نسيت كلمة السر: إشعار داخل التطبيق للمسؤول الأساسي فقط (بدون إيميل).
+// نفس الرد دائماً سواء الحساب موجود أو لا، وسواء اتحجب بالـ rate limit أو لا.
+const forgotPasswordIpLimiter = createIpLimiter({ max: 20, windowMs: 60 * 60 * 1000 });
+app.post('/auth/forgot-password', async (req, res) => {
+  try {
+    if (forgotPasswordIpLimiter.allow(clientIp(req))) {
+      await requestPasswordReset(pool, req.body && req.body.identifier, {
+        primaryEmail: PRIMARY_APP_ADMIN_EMAIL,
+      });
+    }
+  } catch (e) {
+    console.warn('[forgot-password] failed:', e && e.message ? e.message : e);
+  }
+  res.json({ ok: true });
 });
 
 app.post('/auth/logout', async (req, res) => {
@@ -3009,9 +3042,10 @@ app.post('/users', async (req, res) => {
     if (!req.authUser) return res.status(401).json({ error: 'update_required' });
     const { name, email, role, password } = req.body;
     const pwd = (password != null && String(password).trim() !== '') ? String(password).trim() : '0000';
+    const pwdHash = await hashPassword(pwd);
     const r = await pool.query(
       'INSERT INTO users (name, email, role, password) VALUES ($1, $2, $3, $4) RETURNING id',
-      [name, (email || '').trim().toLowerCase(), role, pwd]
+      [name, (email || '').trim().toLowerCase(), role, pwdHash]
     );
     res.json(parseInt(r.rows[0].id));
   } catch (e) {
@@ -3039,7 +3073,7 @@ app.put('/users/:id', async (req, res) => {
     let i = 4;
     if (password != null && String(password).trim() !== '') {
       updates.push(`password = $${i}`);
-      params.push(String(password).trim());
+      params.push(await hashPassword(String(password).trim()));
       i++;
     }
     params.push(req.params.id);
@@ -3055,6 +3089,41 @@ app.put('/users/:id', async (req, res) => {
       } else {
         await revokeUserSessions(pool, targetId);
       }
+    }
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+// تغيير كلمة سر مستخدم من لوحة التحكم (مسؤول التطبيق فقط). الكلمة تُخزَّن hash وتُلغى جلسات المستخدم.
+app.put('/users/:id/password', async (req, res) => {
+  try {
+    if (!req.authUser) return res.status(401).json({ error: 'update_required' });
+    if (req.authUser.role !== 'app_admin') return res.status(403).json({ error: 'forbidden' });
+    const targetId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(targetId)) return res.status(400).json({ error: 'invalid id' });
+    const raw = req.body && req.body.password;
+    const pwd = raw == null ? '' : String(raw).trim();
+    if (!pwd) return res.status(400).json({ error: 'password_required' });
+    if (Buffer.byteLength(pwd, 'utf8') > MAX_PASSWORD_BYTES) {
+      return res.status(400).json({ error: 'password_too_long' });
+    }
+    const target = await pool.query('SELECT email FROM users WHERE id = $1', [targetId]);
+    if (target.rows.length === 0) return res.status(404).json({ error: 'not found' });
+    const targetEmail = String(target.rows[0].email || '').trim().toLowerCase();
+    if (targetEmail === PRIMARY_APP_ADMIN_EMAIL && req.authUser.emailNorm !== PRIMARY_APP_ADMIN_EMAIL) {
+      return res.status(403).json({ error: 'forbidden_primary_admin' });
+    }
+    await pool.query('UPDATE users SET password = $1 WHERE id = $2', [await hashPassword(pwd), targetId]);
+    // نفس منطق PUT /users/:id: الجلسات تُلغى (ما عدا جلسة من غيّر لنفسه).
+    if (targetId === req.authUser.id && req.authSessionId) {
+      await pool.query(
+        'UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL',
+        [targetId, req.authSessionId],
+      );
+    } else {
+      await revokeUserSessions(pool, targetId);
     }
     res.json({ ok: true });
   } catch (e) {
@@ -9676,6 +9745,8 @@ async function runStartupMigrations() {
   const steps = [
     ensurePasswordColumn,
     () => ensureUserSessionsTable(pool),
+    () => ensurePasswordResetRequestsTable(pool),
+    () => migratePasswords(pool),
     ensureSystemLockTable,
     ensureHomeIconsVisibilitySetting,
     ensureUserHomeIconOrderTable,

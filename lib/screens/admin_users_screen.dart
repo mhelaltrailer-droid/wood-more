@@ -150,6 +150,65 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     );
   }
 
+  /// تغيير كلمة السر فقط (تُخزَّن hash، ويُطرد المستخدم من كل أجهزته). لا يمكن عرض كلمة السر الحالية.
+  Future<void> _changePassword(UserModel u) async {
+    final passwordC = TextEditingController();
+    var obscure = true;
+    final newPassword = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          title: Text('تغيير كلمة السر — ${u.name}'),
+          content: TextField(
+            controller: passwordC,
+            obscureText: obscure,
+            autofocus: true,
+            textDirection: TextDirection.ltr,
+            decoration: InputDecoration(
+              labelText: 'كلمة السر الجديدة',
+              helperText: 'سيتم تسجيل خروج المستخدم من كل أجهزته',
+              suffixIcon: IconButton(
+                icon: Icon(obscure ? Icons.visibility_off : Icons.visibility),
+                onPressed: () => setDialog(() => obscure = !obscure),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () {
+                final p = passwordC.text.trim();
+                if (p.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('أدخل كلمة السر الجديدة')));
+                  return;
+                }
+                Navigator.pop(ctx, p);
+              },
+              child: const Text('تغيير'),
+            ),
+          ],
+        ),
+      ),
+    );
+    passwordC.dispose();
+    if (newPassword == null || !mounted) return;
+    try {
+      await _db.setUserPassword(u.id, newPassword);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تغيير كلمة السر'), backgroundColor: Colors.green));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final raw = e.toString();
+      final friendly = raw.contains('password_too_long')
+          ? 'كلمة السر طويلة جدًا'
+          : raw.contains('forbidden')
+              ? 'غير مسموح بتغيير كلمة سر هذا المستخدم'
+              : 'خطأ: $e';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendly), backgroundColor: Colors.red));
+    }
+  }
+
   Future<void> _delete(UserModel u) async {
     if (u.id == widget.admin.id) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لا يمكن حذف حسابك')));
@@ -213,6 +272,12 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
               subtitle: Text('${u.email} — ${_roleLabel(u.role)}'),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(icon: const Icon(Icons.edit), onPressed: () => _showForm(u)),
+                if (widget.admin.isAdmin)
+                  IconButton(
+                    icon: const Icon(Icons.key),
+                    tooltip: 'تغيير كلمة السر',
+                    onPressed: () => _changePassword(u),
+                  ),
                 if (u.id != widget.admin.id) IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => _delete(u)),
               ]),
             ),

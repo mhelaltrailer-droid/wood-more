@@ -315,6 +315,23 @@ class ApiStorageService {
     return UserModel.fromMap(decoded);
   }
 
+  /// «نسيت كلمة السر»: الخادم يرد بنفس الرد دائماً (لا يكشف وجود الحساب) ويرسل إشعاراً داخل التطبيق للمسؤول.
+  Future<void> requestPasswordReset(String identifier) async {
+    final r = await http.post(
+      Uri.parse(_path('auth/forgot-password')),
+      body: jsonEncode({'identifier': identifier.trim()}),
+      headers: {'Content-Type': 'application/json'},
+    );
+    if (r.statusCode >= 400) {
+      throw Exception('forgot-password failed (${r.statusCode})');
+    }
+  }
+
+  /// تغيير كلمة سر مستخدم من لوحة التحكم (مسؤول التطبيق). الخادم يخزّنها hash ويلغي جلسات المستخدم.
+  Future<void> setUserPassword(int id, String password) async {
+    await _put('users/$id/password', {'password': password.trim()});
+  }
+
   /// يلغي التوكن الحالي على الخادم (تسجيل الخروج). لا يرمي أخطاء.
   Future<void> logout() async {
     if (!AuthTokenSession.hasToken) return;

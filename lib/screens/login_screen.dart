@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/user_model.dart';
 import '../services/auth_persistence.dart';
 import '../services/last_project_persistence.dart';
+import '../services/password_reset_message.dart';
 import '../services/storage_service.dart';
 import '../services/system_lock_service.dart';
 import '../widgets/system_lock_watch.dart';
@@ -101,6 +102,94 @@ class _LoginScreenState extends State<LoginScreen> {
         });
       }
     }
+  }
+
+  /// «نسيت كلمة السر؟»: المستخدم يكتب بريده/اسم دخوله، والرد دائماً نفس الرسالة (بدون أي إيميل).
+  Future<void> _showForgotPasswordDialog() async {
+    final idC = TextEditingController(text: _emailController.text.trim());
+    var sending = false;
+    var sent = false;
+    String? error;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          title: const Text('نسيت كلمة السر؟'),
+          content: sent
+              ? const Text(kForgotPasswordSentMessage)
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text('اكتب البريد الإلكتروني أو اسم المستخدم الخاص بك'),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: idC,
+                      textDirection: TextDirection.ltr,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(
+                        labelText: 'البريد الإلكتروني / اسم المستخدم',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 12),
+                      Text(error!, style: TextStyle(color: Colors.red.shade700)),
+                    ],
+                  ],
+                ),
+          actions: sent
+              ? [
+                  FilledButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('حسنًا'),
+                  ),
+                ]
+              : [
+                  TextButton(
+                    onPressed: sending ? null : () => Navigator.pop(ctx),
+                    child: const Text('إلغاء'),
+                  ),
+                  FilledButton(
+                    onPressed: sending
+                        ? null
+                        : () async {
+                            final id = idC.text.trim();
+                            if (id.isEmpty) {
+                              setDialog(() => error = 'أدخل البريد الإلكتروني أو اسم المستخدم');
+                              return;
+                            }
+                            setDialog(() {
+                              sending = true;
+                              error = null;
+                            });
+                            try {
+                              await _db.requestPasswordReset(id);
+                              setDialog(() {
+                                sending = false;
+                                sent = true;
+                              });
+                            } catch (_) {
+                              setDialog(() {
+                                sending = false;
+                                error = 'تعذر إرسال الطلب، حاول مرة أخرى';
+                              });
+                            }
+                          },
+                    child: sending
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('إرسال الطلب'),
+                  ),
+                ],
+        ),
+      ),
+    );
+    idC.dispose();
   }
 
   @override
@@ -240,6 +329,13 @@ class _LoginScreenState extends State<LoginScreen> {
                               }
                               return null;
                             },
+                          ),
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: TextButton(
+                              onPressed: _isLoading ? null : _showForgotPasswordDialog,
+                              child: const Text('نسيت كلمة السر؟'),
+                            ),
                           ),
                           if (_errorMessage != null) ...[
                             const SizedBox(height: 16),

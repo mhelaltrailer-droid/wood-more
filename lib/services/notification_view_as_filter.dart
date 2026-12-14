@@ -8,6 +8,7 @@ bool isNotificationVisibleForViewAsRole({
 
   final t = eventType.trim();
   if (t.startsWith('reports_sys_')) return true;
+  if (t == 'password_reset_request') return true;
 
   switch (role) {
     case 'site_engineer':
