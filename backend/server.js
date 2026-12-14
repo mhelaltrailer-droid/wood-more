@@ -67,6 +67,15 @@ const {
   createAuthMiddleware,
 } = require('./auth_tokens');
 const {
+  ensurePrimaryAdminLock,
+  enableBypassInTransaction,
+  withPrimarySelfChange,
+  createPrimaryInfoCache,
+  createHidingMiddleware,
+  createNotFoundGuard,
+  isPrimaryViewer,
+} = require('./primary_admin_lock');
+const {
   hashPassword,
   verifyPassword,
   burnPasswordCheck,
@@ -1894,6 +1903,11 @@ app.use(async (req, res, next) => {
 // Token auth: يحدد req.authUser من Authorization: Bearer (بعد جاهزية الـ DB).
 app.use(createAuthMiddleware(pool));
 
+// إخفاء المسؤول الرئيسي عن أي شخص غيره: تنظيف كل ردود JSON + 404 على مسارات id الخاصة به.
+const primaryAdminInfoCache = createPrimaryInfoCache(pool);
+app.use(createHidingMiddleware(primaryAdminInfoCache));
+app.use(createNotFoundGuard());
+
 // One-time migration: add password column if missing (e.g. Docker volume created before it existed)
 async function ensurePasswordColumn() {
   try {
@@ -3006,6 +3020,8 @@ app.put('/home-icons-visibility/:role', async (req, res) => {
 app.get('/users/by-email', async (req, res) => {
   try {
     const email = (req.query.email || '').trim().toLowerCase();
+    // المسؤول الرئيسي غير موجود بالنسبة لأي شخص غيره.
+    if (email === PRIMARY_APP_ADMIN_EMAIL && !isPrimaryViewer(req)) return res.json(null);
     const r = await pool.query('SELECT id, name, email, role FROM users WHERE email = $1', [email]);
     if (r.rows.length === 0) return res.json(null);
     const row = r.rows[0];
@@ -3017,11 +3033,17 @@ app.get('/users/by-email', async (req, res) => {
 
 app.get('/users', async (req, res) => {
   try {
-    const requesterEmail = String(req.query.requesterEmail || '').trim().toLowerCase();
-    const r = await pool.query('SELECT id, name, email, role FROM users ORDER BY name');
+    // الهوية من التوكن فقط (requesterEmail في الـ query كان يُزوَّر): المسؤول الرئيسي يرى نفسه، غيره لا.
+    const viewerIsPrimary = isPrimaryViewer(req);
+    const r = viewerIsPrimary
+      ? await pool.query('SELECT id, name, email, role FROM users ORDER BY name')
+      : await pool.query(
+          'SELECT id, name, email, role FROM users WHERE lower(trim(email)) <> $1 ORDER BY name',
+          [PRIMARY_APP_ADMIN_EMAIL],
+        );
     const out = r.rows
       .map(row => ({ id: parseInt(row.id), name: row.name, email: row.email, role: row.role }))
-      .filter((u) => requesterEmail === PRIMARY_APP_ADMIN_EMAIL || String(u.email).trim().toLowerCase() !== PRIMARY_APP_ADMIN_EMAIL);
+      .filter((u) => viewerIsPrimary || String(u.email).trim().toLowerCase() !== PRIMARY_APP_ADMIN_EMAIL);
     res.json(out);
   } catch (e) {
     res.status(500).json({ error: String(e.message) });
@@ -3030,7 +3052,10 @@ app.get('/users', async (req, res) => {
 
 app.get('/users/site-engineers', async (req, res) => {
   try {
-    const r = await pool.query("SELECT id, name, email, role FROM users WHERE role = 'site_engineer' ORDER BY name");
+    const r = await pool.query(
+      "SELECT id, name, email, role FROM users WHERE role = 'site_engineer' AND lower(trim(email)) <> $1 ORDER BY name",
+      [PRIMARY_APP_ADMIN_EMAIL],
+    );
     res.json(r.rows.map(row => ({ id: parseInt(row.id), name: row.name, email: row.email, role: row.role })));
   } catch (e) {
     res.status(500).json({ error: String(e.message) });
@@ -3057,19 +3082,30 @@ app.put('/users/:id', async (req, res) => {
   try {
     if (!req.authUser) return res.status(401).json({ error: 'update_required' });
     const requesterEmail = req.authUser.emailNorm;
-    const target = await pool.query('SELECT email FROM users WHERE id = $1', [req.params.id]);
+    const target = await pool.query('SELECT email, role FROM users WHERE id = $1', [req.params.id]);
     if (target.rows.length === 0) return res.status(404).json({ error: 'not found' });
     const targetEmail = String(target.rows[0].email || '').trim().toLowerCase();
+    // المسؤول الرئيسي غير موجود بالنسبة لغيره (404 مش 403).
     if (targetEmail === PRIMARY_APP_ADMIN_EMAIL && requesterEmail !== PRIMARY_APP_ADMIN_EMAIL) {
-      return res.status(403).json({ error: 'forbidden_primary_admin' });
+      return res.status(404).json({ error: 'not found' });
     }
     const { name, email, role, password } = req.body;
-    const nextEmail = String(email || '').trim().toLowerCase();
-    if (nextEmail === PRIMARY_APP_ADMIN_EMAIL && requesterEmail !== PRIMARY_APP_ADMIN_EMAIL) {
+    let nextEmail = String(email || '').trim().toLowerCase();
+    let nextRole = role;
+    if (nextEmail === PRIMARY_APP_ADMIN_EMAIL && targetEmail !== PRIMARY_APP_ADMIN_EMAIL) {
       return res.status(403).json({ error: 'forbidden_primary_admin' });
     }
+    if (targetEmail === PRIMARY_APP_ADMIN_EMAIL) {
+      // حسابه هو: الاسم وكلمة السر فقط. البريد والدور مقفولان (حتى عليه هو).
+      const storedRole = String(target.rows[0].role || '').trim();
+      if (nextEmail !== PRIMARY_APP_ADMIN_EMAIL || String(role || '').trim() !== storedRole) {
+        return res.status(403).json({ error: 'primary_admin_locked' });
+      }
+      nextEmail = String(target.rows[0].email);
+      nextRole = target.rows[0].role;
+    }
     const updates = ['name = $1', 'email = $2', 'role = $3'];
-    const params = [name, nextEmail, role];
+    const params = [name, nextEmail, nextRole];
     let i = 4;
     if (password != null && String(password).trim() !== '') {
       updates.push(`password = $${i}`);
@@ -3077,7 +3113,10 @@ app.put('/users/:id', async (req, res) => {
       i++;
     }
     params.push(req.params.id);
-    await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id = $${i}`, params);
+    // لو صاحب التوكن هو المسؤول الرئيسي ويعدّل صفّه: داخل transaction فيها bypass الـ trigger.
+    await withPrimarySelfChange(pool, req, req.params.id, (db) =>
+      db.query(`UPDATE users SET ${updates.join(', ')} WHERE id = $${i}`, params),
+    );
     if (password != null && String(password).trim() !== '') {
       // تغيير كلمة السر يطرد المستخدم من كل أجهزته (ما عدا جلسة من غيّرها لنفسه).
       const targetId = parseInt(req.params.id, 10);
@@ -3113,9 +3152,12 @@ app.put('/users/:id/password', async (req, res) => {
     if (target.rows.length === 0) return res.status(404).json({ error: 'not found' });
     const targetEmail = String(target.rows[0].email || '').trim().toLowerCase();
     if (targetEmail === PRIMARY_APP_ADMIN_EMAIL && req.authUser.emailNorm !== PRIMARY_APP_ADMIN_EMAIL) {
-      return res.status(403).json({ error: 'forbidden_primary_admin' });
+      return res.status(404).json({ error: 'not found' });
     }
-    await pool.query('UPDATE users SET password = $1 WHERE id = $2', [await hashPassword(pwd), targetId]);
+    const pwdHash = await hashPassword(pwd);
+    await withPrimarySelfChange(pool, req, targetId, (db) =>
+      db.query('UPDATE users SET password = $1 WHERE id = $2', [pwdHash, targetId]),
+    );
     // نفس منطق PUT /users/:id: الجلسات تُلغى (ما عدا جلسة من غيّر لنفسه).
     if (targetId === req.authUser.id && req.authSessionId) {
       await pool.query(
@@ -3171,7 +3213,11 @@ app.delete('/users/:id', async (req, res) => {
     if (target.rows.length === 0) return res.status(404).json({ error: 'not found' });
     const targetEmail = String(target.rows[0].email || '').trim().toLowerCase();
     if (targetEmail === PRIMARY_APP_ADMIN_EMAIL && requesterEmail !== PRIMARY_APP_ADMIN_EMAIL) {
-      return res.status(403).json({ error: 'forbidden_primary_admin' });
+      return res.status(404).json({ error: 'not found' });
+    }
+    // حذف حساب المسؤول الرئيسي ممنوع تماماً (حتى منه هو) — والـ trigger في القاعدة يمنعه كذلك.
+    if (targetEmail === PRIMARY_APP_ADMIN_EMAIL) {
+      return res.status(403).json({ error: 'primary_admin_locked' });
     }
     await client.query('BEGIN');
     await revokeUserSessions(client, userId);
@@ -4754,7 +4800,9 @@ app.delete('/mos-itp/records/:id', async (req, res) => {
 app.get('/attendance', async (req, res) => {
   try {
     const r = await pool.query('SELECT * FROM attendance_records ORDER BY date_time DESC');
-    res.json(r.rows.map(row => ({
+    // المسؤول الرئيسي ليس من العاملين: سجلاته لا تظهر لغيره في الحضور والتقارير.
+    const hiddenId = req.hiddenPrimaryUserId;
+    res.json(r.rows.filter(row => hiddenId == null || parseInt(row.user_id) !== hiddenId).map(row => ({
       id: parseInt(row.id), user_id: parseInt(row.user_id), user_name: row.user_name, type: row.type,
       date_time: row.date_time, location: row.location, project_id: row.project_id ? parseInt(row.project_id) : null, project_name: row.project_name, notes: row.notes
     })));
@@ -9622,6 +9670,8 @@ async function ensurePrimaryAdminEmailFix() {
     const OLD = PRIMARY_ADMIN_EMAIL_OLD;
     const NEW = PRIMARY_ADMIN_EMAIL_NEW;
     await client.query('BEGIN');
+    // الـ trigger (primary-admin-lock) قد يكون مفعّلاً: هذه الـ migration هي المسار الوحيد المسموح له بالتجاوز.
+    await enableBypassInTransaction(client);
     const a = await client.query(
       'SELECT id, name, role FROM users WHERE lower(trim(email)) = $1 ORDER BY id LIMIT 1 FOR UPDATE',
       [OLD],
@@ -9782,6 +9832,8 @@ async function runStartupMigrations() {
     ensureLocationWithdrawalPermitsOnR2,
     ensureClearDeliveryPermitImages,
     ensurePrimaryAdminEmailFix,
+    // بعد إصلاح البريد: قفل حساب المسؤول الرئيسي على مستوى القاعدة.
+    () => ensurePrimaryAdminLock(pool),
   ];
   for (const step of steps) {
     try {
