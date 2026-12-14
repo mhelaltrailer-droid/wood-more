@@ -77,7 +77,7 @@ class _SystemLockWatchState extends State<SystemLockWatch>
 
   Future<void> _checkMaintenanceLock() async {
     if (_signingOut || !mounted) return;
-    if (isMaintenanceBypassEmail(widget.user.email)) return;
+    if (widget.user.isPrimaryAdmin) return;
     try {
       final locked = await getStorage().isSystemLocked();
       if (!shouldForceSignOutForMaintenance(widget.user, locked)) return;

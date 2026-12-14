@@ -141,18 +141,6 @@ class DatabaseService {
     }
     if (oldVersion < 6) {
       await _createAdminTables(db);
-      final existing = Sqflite.firstIntValue(
-        await db.rawQuery(
-          "SELECT COUNT(*) FROM users WHERE email = 'mouhammed.helal@gmail.com'",
-        ),
-      );
-      if (existing == 0) {
-        await db.insert('users', {
-          'name': 'مسؤول التطبيق',
-          'email': 'mouhammed.helal@gmail.com',
-          'role': 'app_admin',
-        });
-      }
     }
     if (oldVersion < 7) {
       await _createStoreAndUnitsTables(db);
@@ -789,7 +777,7 @@ class DatabaseService {
     });
     await db.insert('users', {
       'name': 'مسؤول التطبيق',
-      'email': 'mouhammed.helal@gmail.com',
+      'email': UserModel.localAdminEmail,
       'role': 'app_admin',
     });
     await db.insert('users', {
@@ -1669,7 +1657,7 @@ class DatabaseService {
     );
     if (actors.isEmpty) throw Exception('غير مصرح بالحذف');
     final email = (actors.first['email'] ?? '').toString().trim().toLowerCase();
-    if (email != UserModel.primaryAppAdminEmail.toLowerCase()) {
+    if (email != UserModel.localAdminEmail) {
       throw Exception('غير مصرح بالحذف');
     }
     final rows = await db.query(
@@ -3202,7 +3190,7 @@ class DatabaseService {
 
   bool _includeMsSdAudit(String? requesterEmail) =>
       (requesterEmail ?? '').trim().toLowerCase() ==
-      UserModel.primaryAppAdminEmail.toLowerCase();
+      UserModel.localAdminEmail;
 
   Future<List<MsSdRecordModel>> listMsSdRecords({
     required int projectId,
@@ -3394,7 +3382,7 @@ class DatabaseService {
 
   bool _includeMosItpAudit(String? requesterEmail) =>
       (requesterEmail ?? '').trim().toLowerCase() ==
-      UserModel.primaryAppAdminEmail.toLowerCase();
+      UserModel.localAdminEmail;
 
   Future<List<MosItpRecordModel>> listMosItpRecords({
     required int projectId,
@@ -4580,7 +4568,7 @@ class DatabaseService {
     final actors = await db.query('users', where: 'id = ?', whereArgs: [actorUserId]);
     if (actors.isEmpty) throw Exception('غير مصرح بالحذف');
     final email = (actors.first['email'] ?? '').toString().trim().toLowerCase();
-    if (email != UserModel.primaryAppAdminEmail.toLowerCase()) {
+    if (email != UserModel.localAdminEmail) {
       throw Exception('غير مصرح بالحذف');
     }
     final rows = await db.query(

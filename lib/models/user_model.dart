@@ -16,7 +16,9 @@ class UserModel {
   static const String qsRoleLabel = 'QS';
   static const String financeRoleLabel = 'Finance';
   static const String purchaserRoleLabel = 'Purchaser';
-  static const String primaryAppAdminEmail = 'mouhammed.helal@gmail.com';
+  /// إيميل مسؤول الوضع المحلي (SQLite/المتصفح بدون API) فقط — مش إيميل المسؤول الحقيقي.
+  /// المسؤول الأساسي الحقيقي يحدده الخادم عبر [isPrimaryAdmin].
+  static const String localAdminEmail = 'admin@wood-more.local';
   /// محاسب Invoices (Owner) — Ah.Amin فقط من دور المحاسب.
   static const String invoicesOwnerAccountantEmail = 'ah-amin';
 
@@ -36,12 +38,16 @@ class UserModel {
   /// `null` = وضع المسؤول الأساسي الكامل.
   final String? viewAsRole;
 
+  /// يحدده الخادم (isPrimaryAdmin في رد تسجيل الدخول) — التطبيق لا يعرف إيميل المسؤول الأساسي.
+  final bool isPrimaryAdmin;
+
   const UserModel({
     required this.id,
     required this.name,
     required this.email,
     required String role,
     this.viewAsRole,
+    this.isPrimaryAdmin = false,
   }) : dbRole = role;
 
   /// الدور الفعّال للصلاحيات والأيقونات (View as إن وُجد، وإلا dbRole).
@@ -58,13 +64,18 @@ class UserModel {
   }
 
   /// هل يحق لهذا الحساب استخدام قائمة View as؟
-  bool get canUseViewAsRole =>
-      email.trim().toLowerCase() == primaryAppAdminEmail.toLowerCase();
+  bool get canUseViewAsRole => isPrimaryAdmin;
 
   UserModel withViewAsRole(String? role) {
     final v = role?.trim();
     if (v == null || v.isEmpty || v == 'app_admin') {
-      return UserModel(id: id, name: name, email: email, role: dbRole);
+      return UserModel(
+        id: id,
+        name: name,
+        email: email,
+        role: dbRole,
+        isPrimaryAdmin: isPrimaryAdmin,
+      );
     }
     return UserModel(
       id: id,
@@ -72,6 +83,7 @@ class UserModel {
       email: email,
       role: dbRole,
       viewAsRole: v,
+      isPrimaryAdmin: isPrimaryAdmin,
     );
   }
 
@@ -94,7 +106,7 @@ class UserModel {
       isSiteEngineerManager || isProjectsManager;
 
   /// أيقونة Meetings + جرس إشعارات الاجتماعات في الشاشة الرئيسية.
-  /// للأدمن: المسؤول الرئيسي فقط (mouhammed.helal@gmail.com).
+  /// للأدمن: المسؤول الرئيسي فقط (يحدده الخادم).
   bool get canAccessMeetings =>
       isOpCoordinator ||
       isOperationManager ||
@@ -401,9 +413,7 @@ class UserModel {
   bool get canManageShopDrawingApproved => isPrimaryAppAdmin;
 
   /// المسؤول الأساسي بصلاحياته الكاملة — تُلغى أثناء View as لدور آخر.
-  bool get isPrimaryAppAdmin =>
-      email.trim().toLowerCase() == primaryAppAdminEmail.toLowerCase() &&
-      !isViewingAsOtherRole;
+  bool get isPrimaryAppAdmin => isPrimaryAdmin && !isViewingAsOtherRole;
 
   /// جرس shop-darwing-notification في الشاشة الرئيسية (مدير العمليات + المسؤول).
   bool get canUseShopDarwingNotification =>
@@ -419,6 +429,7 @@ class UserModel {
       'name': name,
       'email': email,
       'role': dbRole,
+      'isPrimaryAdmin': isPrimaryAdmin,
     };
   }
 
@@ -429,6 +440,7 @@ class UserModel {
       name: (map['name'] ?? '').toString(),
       email: (map['email'] ?? '').toString(),
       role: (map['role'] ?? 'site_engineer').toString(),
+      isPrimaryAdmin: map['isPrimaryAdmin'] == true,
     );
   }
 }

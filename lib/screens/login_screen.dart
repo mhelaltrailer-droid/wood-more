@@ -4,7 +4,7 @@ import '../services/auth_persistence.dart';
 import '../services/last_project_persistence.dart';
 import '../services/password_reset_message.dart';
 import '../services/storage_service.dart';
-import '../services/system_lock_service.dart';
+import '../services/auth_token_session.dart';
 import '../widgets/system_lock_watch.dart';
 import 'home_screen.dart';
 
@@ -43,9 +43,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       final email = _emailController.text.trim().toLowerCase();
-      final isAllowedAdmin = isMaintenanceBypassEmail(email);
-      final locked = await _db.isSystemLocked();
-      if (locked && !isAllowedAdmin) {
+      // الخادم هو اللي يحدد المسؤول الأساسي: لو النظام مقفول يرد 423 لأي حد غيره.
+      UserModel? loginResult;
+      try {
+        loginResult = await _db.validateLogin(email, _passwordController.text.trim());
+      } catch (e) {
+        if (!e.toString().contains('System Locked')) rethrow;
         if (!mounted) return;
         setState(() => _isLoading = false);
         Navigator.of(
@@ -53,17 +56,24 @@ class _LoginScreenState extends State<LoginScreen> {
         ).push(MaterialPageRoute(builder: (_) => const _SystemLockedScreen()));
         return;
       }
-      final user = await _db.validateLogin(
-        email,
-        _passwordController.text.trim(),
-      );
       if (!mounted) return;
+      final user = loginResult;
 
       if (user == null) {
         setState(() {
           _errorMessage = 'البريد الإلكتروني أو كلمة السر غير صحيحة';
           _isLoading = false;
         });
+        return;
+      }
+
+      if (!user.isPrimaryAdmin && await _db.isSystemLocked()) {
+        AuthTokenSession.clear();
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const _SystemLockedScreen()));
         return;
       }
 

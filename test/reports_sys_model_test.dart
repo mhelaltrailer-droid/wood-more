@@ -197,8 +197,9 @@ void main() {
       final u = UserModel(
         id: 1,
         name: 'Admin',
-        email: UserModel.primaryAppAdminEmail,
+        email: 'primary.admin@example.test',
         role: 'app_admin',
+        isPrimaryAdmin: true,
       );
       expect(u.canViewReportsSysActivityLog, isTrue);
     });

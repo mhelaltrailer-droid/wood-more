@@ -143,7 +143,7 @@ All three implementations expose the **same method surface** (duck typing via `d
 |-----------|----------|
 | Authentication | `POST /auth/login` returns user profile; client stores locally |
 | Authorization | Per-endpoint checks (role, email match, requester id) |
-| Primary admin | `mouhammed.helal@gmail.com` — system lock, activity logs, icon control, hidden from other users' lists |
+| Primary admin | `PRIMARY_ADMIN_EMAIL (Render env var)` — system lock, activity logs, icon control, hidden from other users' lists |
 | Passwords | Plain text in `users.password` (default `0000`) |
 | Activity audit | Middleware logs most requests to `activity_logs` |
 
@@ -346,7 +346,7 @@ For each feature: **user perspective** (what people see) and **system perspectiv
 | | |
 |---|---|
 | **User** | Admin toggles lock; other users see maintenance message and cannot use the app (live sessions signed out). |
-| **System** | `app_settings.system_locked`; `GET/PUT /system-lock`; bypass for `mouhammed.helal@gmail.com`; HTTP 423 on login when locked. |
+| **System** | `app_settings.system_locked`; `GET/PUT /system-lock`; bypass for `PRIMARY_ADMIN_EMAIL (Render env var)`; HTTP 423 on login when locked. |
 
 ### 4.3 Configurable home screen
 
@@ -1044,7 +1044,7 @@ flutter build apk --release --split-per-abi
 - Plain-text passwords
 - No API-wide authentication token
 - Activity logs restricted to one email
-- Some admin powers hardcoded to `mouhammed.helal@gmail.com`
+- Some admin powers hardcoded to `PRIMARY_ADMIN_EMAIL (Render env var)`
 - `migrations/` not applied automatically — drift risk if `ensure*` and manual migrations diverge
 - Firebase packages unused — safe to remove or implement later
 

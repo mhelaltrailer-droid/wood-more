@@ -58,8 +58,9 @@ void main() {
     const primaryAdmin = UserModel(
       id: 15,
       name: 'Helal',
-      email: UserModel.primaryAppAdminEmail,
+      email: 'primary.admin@example.test',
       role: 'app_admin',
+      isPrimaryAdmin: true,
     );
     const otherAdmin = UserModel(
       id: 16,
@@ -458,21 +459,21 @@ void main() {
       final adminList = await storage.listMsSdRecords(
         projectId: projectId,
         kind: MsSdRecordModel.kindMs,
-        requesterEmail: UserModel.primaryAppAdminEmail,
+        requesterEmail: UserModel.localAdminEmail,
       );
       expect(adminList.first.userName, 'DC User');
       expect(adminList.first.createdAt, isNotNull);
 
       await storage.updateMsSdRecord(
         recordId,
-        requesterEmail: UserModel.primaryAppAdminEmail,
+        requesterEmail: UserModel.localAdminEmail,
         recordName: 'MS File Updated',
         notes: 'updated',
       );
       final updated = await storage.listMsSdRecords(
         projectId: projectId,
         kind: MsSdRecordModel.kindMs,
-        requesterEmail: UserModel.primaryAppAdminEmail,
+        requesterEmail: UserModel.localAdminEmail,
       );
       expect(updated.first.recordName, 'MS File Updated');
 
@@ -487,7 +488,7 @@ void main() {
 
       await storage.deleteMsSdRecord(
         recordId,
-        requesterEmail: UserModel.primaryAppAdminEmail,
+        requesterEmail: UserModel.localAdminEmail,
       );
       final empty = await storage.listMsSdRecords(
         projectId: projectId,
@@ -589,7 +590,7 @@ void main() {
 
       await storage.deleteMosItpRecord(
         mos.first.id,
-        requesterEmail: UserModel.primaryAppAdminEmail,
+        requesterEmail: UserModel.localAdminEmail,
       );
       final mosAfter = await storage.listMosItpRecords(
         projectId: 2,
@@ -627,7 +628,7 @@ void main() {
       await expectLater(
         storage.updateMosItpRecord(
           id,
-          requesterEmail: UserModel.primaryAppAdminEmail,
+          requesterEmail: UserModel.localAdminEmail,
           removeAttachmentIds: [rec.attachments.first.id],
         ),
         throwsA(isA<Exception>()),

@@ -37,9 +37,7 @@ class _ReportsSysDetailScreenState extends State<ReportsSysDetailScreen> {
   String? _error;
   int? _forwardToUserId;
 
-  bool get _canDeleteAnyReportAsPrimaryAdmin =>
-      widget.currentUser.email.trim().toLowerCase() ==
-      UserModel.primaryAppAdminEmail.toLowerCase();
+  bool get _canDeleteAnyReportAsPrimaryAdmin => widget.currentUser.isPrimaryAdmin;
 
   @override
   void initState() {

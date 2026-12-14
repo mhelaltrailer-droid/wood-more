@@ -10,9 +10,9 @@ import '../models/user_model.dart';
 import '../utils/pdf_share.dart';
 import '../services/storage_service.dart';
 
-/// صلاحية التعديل والحذف لسجلات الحضور والانصراف: مسؤول التطبيق (mouhammed.helal@gmail.com) فقط
+/// صلاحية التعديل والحذف لسجلات الحضور والانصراف: المسؤول الأساسي (يحدده الخادم) فقط
 bool canEditDeleteAttendance(UserModel? user) =>
-    user != null && user.role == 'app_admin' && user.email.trim().toLowerCase() == 'mouhammed.helal@gmail.com';
+    user != null && user.role == 'app_admin' && user.isPrimaryAdmin;
 
 /// شاشة تقارير الحضور والانصراف - لمدير المشروعات (عرض؛ تعديل/حذف لمسؤول التطبيق فقط)
 class AttendanceReportsScreen extends StatefulWidget {

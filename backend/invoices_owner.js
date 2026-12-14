@@ -8,7 +8,7 @@ const {
   r2DeleteObject,
 } = require('./lib/r2');
 
-const IO_PRIMARY_ADMIN_EMAIL = 'mouhammed.helal@gmail.com';
+const IO_PRIMARY_ADMIN_EMAIL = require('./primary_admin').PRIMARY_ADMIN_EMAIL;
 /** منشئو Invoices (Owner) — بالبريد كما في قاعدة البيانات. */
 const IO_CREATOR_EMAILS = new Set([
   'ah-amin',

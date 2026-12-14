@@ -156,7 +156,7 @@ class WebStorageService {
       {
         'id': 13,
         'name': 'مسؤول التطبيق',
-        'email': 'mouhammed.helal@gmail.com',
+        'email': UserModel.localAdminEmail,
         'role': 'app_admin',
         'password': defaultPassword,
       },
@@ -194,30 +194,10 @@ class WebStorageService {
         await prefs.setString(_usersKey, jsonEncode(_defaultUsers()));
         return;
       }
-      // المسؤول الأساسي: الإيميل الجديد، أو القديم قبل تصحيح الإملاء (يُحدَّث للجديد).
-      const legacyAdminEmail = 'mouhammed' 'helal@gmail.com';
-      var renamedLegacy = false;
-      // حساب Hassan المحلي القديم كان يستخدم الإيميل الجديد بالخطأ.
-      for (final e in list) {
-        final m = e as Map;
-        if ((m['email'] as String).trim().toLowerCase() ==
-                'mouhammed.helal@gmail.com' &&
-            (m['role'] as String?) != 'app_admin') {
-          m['email'] = 'hassan.site@example.com';
-          renamedLegacy = true;
-        }
-      }
-      for (final e in list) {
-        final m = e as Map;
-        if ((m['email'] as String).trim().toLowerCase() == legacyAdminEmail) {
-          m['email'] = 'mouhammed.helal@gmail.com';
-          renamedLegacy = true;
-        }
-      }
       final hasAdmin = list.any(
         (e) =>
             ((e as Map)['email'] as String).trim().toLowerCase() ==
-            'mouhammed.helal@gmail.com',
+            UserModel.localAdminEmail,
       );
       if (!hasAdmin) {
         final nextId = list.isEmpty
@@ -229,12 +209,10 @@ class WebStorageService {
         list.add({
           'id': nextId,
           'name': 'مسؤول التطبيق',
-          'email': 'mouhammed.helal@gmail.com',
+          'email': UserModel.localAdminEmail,
           'role': 'app_admin',
           'password': '0000',
         });
-        await prefs.setString(_usersKey, jsonEncode(list));
-      } else if (renamedLegacy) {
         await prefs.setString(_usersKey, jsonEncode(list));
       }
       final hasHelal = list.any(
@@ -2568,7 +2546,7 @@ class WebStorageService {
 
   bool _includeMsSdAudit(String? requesterEmail) =>
       (requesterEmail ?? '').trim().toLowerCase() ==
-      UserModel.primaryAppAdminEmail.toLowerCase();
+      UserModel.localAdminEmail;
 
   List<Map<String, dynamic>> _readMsSdRecordsRaw(SharedPreferences prefs) {
     final raw = prefs.getString(_msSdRecordsKey) ?? '[]';

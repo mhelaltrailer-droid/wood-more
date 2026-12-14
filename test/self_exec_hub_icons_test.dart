@@ -4,12 +4,17 @@ import 'package:wood_and_more_app/models/user_model.dart';
 import 'package:wood_and_more_app/services/home_icon_order_service.dart';
 import 'package:wood_and_more_app/services/icon_visibility_service.dart';
 
-UserModel _user(String role, {String email = 'user@example.com'}) {
+UserModel _user(
+  String role, {
+  String email = 'user@example.com',
+  bool isPrimaryAdmin = false,
+}) {
   return UserModel(
     id: 1,
     name: 'User',
     email: email,
     role: role,
+    isPrimaryAdmin: isPrimaryAdmin,
   );
 }
 
@@ -39,7 +44,7 @@ void main() {
       final eligible = eligibleHomeIconIds(
         user: _user(
           'app_admin',
-          email: UserModel.primaryAppAdminEmail,
+          isPrimaryAdmin: true,
         ),
         iconConfig: IconVisibilityService.defaultForRole('app_admin'),
       );

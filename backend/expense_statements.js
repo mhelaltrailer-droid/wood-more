@@ -11,7 +11,7 @@ const {
  */
 
 const EXPENSE_APPROVER_EMAIL = 'abdelrhmanellaithy828@gmail.com';
-const PRIMARY_ADMIN_EMAIL = 'mouhammed.helal@gmail.com';
+const { PRIMARY_ADMIN_EMAIL } = require('./primary_admin');
 
 const STATUS_PENDING = 'pending';
 const STATUS_APPROVED = 'approved';
