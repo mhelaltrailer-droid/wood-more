@@ -6,6 +6,7 @@ import '../models/user_model.dart';
 import '../services/api_storage_service.dart';
 import '../services/storage_service.dart';
 import '../widgets/invoices_owner_timeline.dart';
+import 'invoices_owner_detail_screen.dart';
 
 class InvoicesOwnerVerifyScreen extends StatefulWidget {
   final UserModel currentUser;
@@ -267,7 +268,28 @@ class _InvoicesOwnerVerifyScreenState
           )
         else
           InvoicesOwnerTimeline(actions: d.pathActions),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed: () => _openInvoiceDetail(d.id),
+          icon: const Icon(Icons.folder_open),
+          label: const Text('فتح المستخلص والمرفقات'),
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF1B5E20),
+            padding: const EdgeInsets.symmetric(vertical: 14),
+          ),
+        ),
       ],
+    );
+  }
+
+  void _openInvoiceDetail(int invoiceId) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => InvoicesOwnerDetailScreen(
+          currentUser: widget.currentUser,
+          invoiceId: invoiceId,
+        ),
+      ),
     );
   }
 
