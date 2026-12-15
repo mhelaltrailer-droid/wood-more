@@ -755,7 +755,36 @@ class _InvoicesOwnerDetailScreenState extends State<InvoicesOwnerDetailScreen> {
     );
   }
 
-  void _showQrCodeDialog(String url) {
+  /// اسم المشروع (أو «—») تحت الـ QR، ومعه علامة الاعتماد فقط عند الاعتماد النهائي.
+  Widget _buildQrProjectLabel(
+    InvoicesOwnerModel d, {
+    required double fontSize,
+  }) {
+    final isFullyApproved = d.status == invoicesOwnerStatusApproved;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Flexible(
+          child: Text(
+            d.projectName.trim().isEmpty ? '—' : d.projectName.trim(),
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: fontSize,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        if (isFullyApproved) ...[
+          const SizedBox(width: 4),
+          _buildVerifiedBadgeIcon(),
+        ],
+      ],
+    );
+  }
+
+  void _showQrCodeDialog(String url, InvoicesOwnerModel d) {
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
@@ -773,6 +802,11 @@ class _InvoicesOwnerDetailScreenState extends State<InvoicesOwnerDetailScreen> {
                 data: url,
                 version: QrVersions.auto,
                 size: 280,
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: 280,
+                child: _buildQrProjectLabel(d, fontSize: 16),
               ),
               const SizedBox(height: 16),
               TextButton(
@@ -807,7 +841,7 @@ class _InvoicesOwnerDetailScreenState extends State<InvoicesOwnerDetailScreen> {
                 ),
                 if (hasToken)
                   InkWell(
-                    onTap: () => _showQrCodeDialog(verifyUrl),
+                    onTap: () => _showQrCodeDialog(verifyUrl, d),
                     child: Column(
                       children: [
                         Container(
@@ -825,29 +859,7 @@ class _InvoicesOwnerDetailScreenState extends State<InvoicesOwnerDetailScreen> {
                         const SizedBox(height: 4),
                         SizedBox(
                           width: 70,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  d.projectName.trim().isEmpty
-                                      ? '—'
-                                      : d.projectName.trim(),
-                                  textAlign: TextAlign.center,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                              if (isFullyApproved) ...[
-                                const SizedBox(width: 4),
-                                _buildVerifiedBadgeIcon(),
-                              ],
-                            ],
-                          ),
+                          child: _buildQrProjectLabel(d, fontSize: 10),
                         ),
                       ],
                     ),
