@@ -138,12 +138,6 @@ Future<Uint8List> buildInvoiceQrPrintPdf({
                 drawText: false,
               ),
             ),
-            pw.SizedBox(height: 0.6 * _cm),
-            pw.Text(
-              'امسح الكود للتحقق من المستخلص',
-              textAlign: pw.TextAlign.center,
-              style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
-            ),
           ],
         ),
       ),
