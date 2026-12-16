@@ -1302,10 +1302,12 @@ function registerInvoicesOwnerRoutes(app, pool, deps) {
         const step = chain.find((s) => s.status === row.status);
         if (step) currentWaitingOn = step.name;
       }
+      const attachmentsCount = await ioCountAttachments(pool, row.id);
       res.json({
         id: parseInt(row.id, 10),
         project_id: row.project_id != null ? parseInt(row.project_id, 10) : null,
         project_name: row.project_name || '',
+        attachments_count: attachmentsCount,
         extract_number: row.extract_number ? String(row.extract_number) : null,
         status: row.status,
         is_fully_approved: row.status === IO_STATUS.APPROVED,

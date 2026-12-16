@@ -6,6 +6,7 @@ import '../models/user_model.dart';
 import '../services/api_storage_service.dart';
 import '../services/storage_service.dart';
 import '../widgets/invoices_owner_timeline.dart';
+import 'invoices_owner_attachments_view_screen.dart';
 import 'invoices_owner_detail_screen.dart';
 
 class InvoicesOwnerVerifyScreen extends StatefulWidget {
@@ -270,15 +271,41 @@ class _InvoicesOwnerVerifyScreenState
           InvoicesOwnerTimeline(actions: d.pathActions),
         const SizedBox(height: 16),
         FilledButton.icon(
-          onPressed: () => _openInvoiceDetail(d.id),
-          icon: const Icon(Icons.folder_open),
-          label: const Text('فتح المستخلص والمرفقات'),
+          onPressed: () => _openAttachments(d.id),
+          icon: const Icon(Icons.attach_file),
+          label: Text(_attachmentsButtonLabel(d.attachmentsCount)),
           style: FilledButton.styleFrom(
             backgroundColor: const Color(0xFF1B5E20),
             padding: const EdgeInsets.symmetric(vertical: 14),
           ),
         ),
+        const SizedBox(height: 4),
+        TextButton.icon(
+          onPressed: () => _openInvoiceDetail(d.id),
+          icon: const Icon(Icons.folder_open, size: 18),
+          label: const Text('فتح المستخلص كامل'),
+          style: TextButton.styleFrom(
+            foregroundColor: const Color(0xFF1B5E20),
+          ),
+        ),
       ],
+    );
+  }
+
+  String _attachmentsButtonLabel(int? count) {
+    if (count == null) return 'عرض المرفقات';
+    if (count == 0) return 'لا مرفقات';
+    return 'عرض المرفقات ($count)';
+  }
+
+  void _openAttachments(int invoiceId) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => InvoicesOwnerAttachmentsViewScreen(
+          currentUser: widget.currentUser,
+          invoiceId: invoiceId,
+        ),
+      ),
     );
   }
 
