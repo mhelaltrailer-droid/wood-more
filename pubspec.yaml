@@ -102,6 +102,7 @@ flutter:
 
   assets:
     - assets/images/
+    - assets/fonts/
     - assets/config.json
     - assets/spreadsheet/index.html
 

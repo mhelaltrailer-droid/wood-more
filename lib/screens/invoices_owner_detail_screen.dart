@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../core/invoices_owner_constants.dart';
+import '../utils/egypt_local_time.dart';
 import '../models/invoices_owner_model.dart';
 import '../models/reports_sys_model.dart';
 import '../models/user_model.dart';
@@ -15,6 +16,7 @@ import '../widgets/invoices_owner_timeline.dart';
 import '../widgets/reports_sys_attachments_panel.dart';
 import '../utils/invoices_owner_new_pdf.dart';
 import '../utils/invoices_owner_om_checklist_pdf.dart';
+import '../utils/invoices_owner_qr_share_print.dart';
 import 'invoices_owner_form_screen.dart';
 import 'invoices_owner_prepare_attachment_screen.dart';
 import 'invoices_owner_verify_screen.dart';
@@ -809,6 +811,41 @@ class _InvoicesOwnerDetailScreenState extends State<InvoicesOwnerDetailScreen> {
                 child: _buildQrProjectLabel(d, fontSize: 16),
               ),
               const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      final box = ctx.findRenderObject() as RenderBox?;
+                      shareInvoiceQr(
+                        ctx,
+                        url: url,
+                        projectName: d.projectName,
+                        extractNumber: d.extractNumber,
+                        sharePositionOrigin: box == null
+                            ? null
+                            : box.localToGlobal(Offset.zero) & box.size,
+                      );
+                    },
+                    icon: const Icon(Icons.share),
+                    label: const Text('مشاركة'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => printInvoiceQr(
+                      ctx,
+                      url: url,
+                      projectName: d.projectName,
+                      extractNumber: d.extractNumber,
+                      date: toEgyptWallClock(d.createdAt),
+                    ),
+                    icon: const Icon(Icons.print),
+                    label: const Text('تجهيز للطباعة'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(),
                 child: const Text('إغلاق'),
