@@ -448,11 +448,15 @@ class InvoicesOwnerVerifyData {
   final DateTime? approvedAt;
   final List<InvoicesOwnerActionModel> pathActions;
 
+  /// عدد المرفقات (null لو السيرفر القديم ما بعتهوش).
+  final int? attachmentsCount;
+
   const InvoicesOwnerVerifyData({
     required this.id,
     this.projectId,
     required this.projectName,
     this.extractNumber,
+    this.attachmentsCount,
     required this.status,
     required this.isFullyApproved,
     this.currentWaitingOn,
@@ -472,7 +476,14 @@ class InvoicesOwnerVerifyData {
     }
 
     final actionsRaw = map['path_actions'] ?? map['pathActions'];
+    final countRaw = map['attachments_count'] ?? map['attachmentsCount'];
+    final attachmentsCount = countRaw is int
+        ? countRaw
+        : countRaw is num
+            ? countRaw.toInt()
+            : int.tryParse(countRaw?.toString().trim() ?? '');
     return InvoicesOwnerVerifyData(
+      attachmentsCount: attachmentsCount,
       id: map['id'] as int,
       projectId: map['project_id'] as int?,
       projectName: (map['project_name'] ?? map['projectName'] ?? '').toString(),

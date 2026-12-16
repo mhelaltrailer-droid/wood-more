@@ -273,7 +273,7 @@ class _InvoicesOwnerVerifyScreenState
         FilledButton.icon(
           onPressed: () => _openAttachments(d.id),
           icon: const Icon(Icons.attach_file),
-          label: const Text('عرض المرفقات'),
+          label: Text(_attachmentsButtonLabel(d.attachmentsCount)),
           style: FilledButton.styleFrom(
             backgroundColor: const Color(0xFF1B5E20),
             padding: const EdgeInsets.symmetric(vertical: 14),
@@ -290,6 +290,12 @@ class _InvoicesOwnerVerifyScreenState
         ),
       ],
     );
+  }
+
+  String _attachmentsButtonLabel(int? count) {
+    if (count == null) return 'عرض المرفقات';
+    if (count == 0) return 'لا مرفقات';
+    return 'عرض المرفقات ($count)';
   }
 
   void _openAttachments(int invoiceId) {
