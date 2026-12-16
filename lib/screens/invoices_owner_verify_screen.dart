@@ -117,9 +117,12 @@ class _InvoicesOwnerVerifyScreenState
               children: [
                 Row(
                   children: [
-                    const Icon(
-                      Icons.verified,
-                      color: Color(0xFF1B5E20),
+                    // نفس شرط كارت «معتمد نهائياً» / «جاري الاعتماد» تحت.
+                    Icon(
+                      d.isFullyApproved ? Icons.verified : Icons.pending_actions,
+                      color: d.isFullyApproved
+                          ? const Color(0xFF1B5E20)
+                          : Colors.orange,
                       size: 32,
                     ),
                     const SizedBox(width: 12),
@@ -127,8 +130,8 @@ class _InvoicesOwnerVerifyScreenState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'مستخلص موثّق',
+                          Text(
+                            d.isFullyApproved ? 'مستخلص معتمد' : 'قيد الاعتماد',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 18,
