@@ -255,18 +255,23 @@ class _InvoicesOwnerVerifyScreenState
             ),
           ),
         const SizedBox(height: 16),
-        const Text(
-          'مسار الاعتماد',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-        const SizedBox(height: 8),
         if (d.pathActions.isEmpty)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Text(
-                'لا يوجد مسار بعد',
-                style: TextStyle(color: Colors.grey.shade600),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'مسار المستخلص',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'لا يوجد مسار بعد',
+                    style: TextStyle(color: Colors.grey.shade600),
+                  ),
+                ],
               ),
             ),
           )
