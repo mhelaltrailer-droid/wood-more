@@ -77,9 +77,21 @@ const mkReq = (method, path, opts = {}) => ({ method, path, headers: opts.header
     assert.strictEqual(out.status, 401, m + ' ' + p);
   }
   // public routes always pass (old APKs can still log in and download updates)
-  for (const [m, p] of [['POST', '/auth/login'], ['GET', '/healthz'], ['GET', '/app-release/latest'], ['GET', '/system-lock']]) {
+  for (const [m, p] of [
+    ['POST', '/auth/login'],
+    ['GET', '/healthz'],
+    ['GET', '/app-release/latest'],
+    ['GET', '/system-lock'],
+    ['GET', '/invoices-owner/public-verify/AbCdEfGhIjKlMnOpQrStUvWxYz012345'],
+    ['GET', '/invoices-owner/public-verify/AbCdEfGhIjKlMnOpQrStUvWxYz012345/attachments/11'],
+  ]) {
     assert.ok((await run(mwAfter, mkReq(m, p))).next, m + ' ' + p);
   }
+  assert.strictEqual(
+    A.isPublicRoute('GET', '/invoices-owner/public-verify/tok/attachments/1'),
+    true,
+  );
+  assert.strictEqual(A.isPublicRoute('GET', '/invoices-owner/verify/tok'), false);
   // bad token
   out = await run(mwBefore, mkReq('GET', '/users', { headers: { authorization: 'Bearer nope' } }));
   assert.deepStrictEqual([out.status, out.body.error], [401, 'token_invalid']);
