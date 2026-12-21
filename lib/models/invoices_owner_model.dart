@@ -436,7 +436,8 @@ class InvoicesOwnerChainMember {
 }
 
 class InvoicesOwnerVerifyData {
-  final int id;
+  /// معرف المستخلص (موجود في المسار الموثّق فقط؛ الاستجابة العامة لا ترسله).
+  final int? id;
   final int? projectId;
   final String projectName;
   final String? extractNumber;
@@ -444,24 +445,32 @@ class InvoicesOwnerVerifyData {
   final bool isFullyApproved;
   final String? currentWaitingOn;
   final DateTime createdAt;
-  final DateTime updatedAt;
+  final DateTime? updatedAt;
   final DateTime? approvedAt;
   final List<InvoicesOwnerActionModel> pathActions;
 
   /// عدد المرفقات (null لو السيرفر القديم ما بعتهوش).
   final int? attachmentsCount;
 
+  /// للزائر العام فقط: هل المرفقات متاحة بعد الاعتماد النهائي؟
+  final bool? attachmentsAvailable;
+
+  /// قائمة ميتاداتا المرفقات (للزائر العام بعد الاعتماد؛ فارغة وإلا).
+  final List<InvoicesOwnerAttachmentModel> attachments;
+
   const InvoicesOwnerVerifyData({
-    required this.id,
+    this.id,
     this.projectId,
     required this.projectName,
     this.extractNumber,
     this.attachmentsCount,
+    this.attachmentsAvailable,
+    this.attachments = const [],
     required this.status,
     required this.isFullyApproved,
     this.currentWaitingOn,
     required this.createdAt,
-    required this.updatedAt,
+    this.updatedAt,
     this.approvedAt,
     required this.pathActions,
   });
@@ -475,24 +484,51 @@ class InvoicesOwnerVerifyData {
       return DateTime.tryParse(s);
     }
 
+    int? parseIntOrNull(dynamic v) {
+      if (v == null) return null;
+      if (v is int) return v;
+      if (v is num) return v.toInt();
+      return int.tryParse(v.toString().trim());
+    }
+
     final actionsRaw = map['path_actions'] ?? map['pathActions'];
+    final attachmentsRaw = map['attachments'];
     final countRaw = map['attachments_count'] ?? map['attachmentsCount'];
     final attachmentsCount = countRaw is int
         ? countRaw
         : countRaw is num
             ? countRaw.toInt()
             : int.tryParse(countRaw?.toString().trim() ?? '');
+    final availableRaw =
+        map['attachments_available'] ?? map['attachmentsAvailable'];
+    final bool? attachmentsAvailable = availableRaw == null
+        ? null
+        : (availableRaw == true ||
+            availableRaw == 1 ||
+            availableRaw == '1' ||
+            availableRaw == 'true');
+    final attachments = attachmentsRaw is List
+        ? attachmentsRaw
+            .map(
+              (e) => InvoicesOwnerAttachmentModel.fromMap(
+                Map<String, dynamic>.from(e as Map),
+              ),
+            )
+            .toList()
+        : const <InvoicesOwnerAttachmentModel>[];
     return InvoicesOwnerVerifyData(
       attachmentsCount: attachmentsCount,
-      id: map['id'] as int,
-      projectId: map['project_id'] as int?,
+      attachmentsAvailable: attachmentsAvailable,
+      attachments: attachments,
+      id: parseIntOrNull(map['id']),
+      projectId: parseIntOrNull(map['project_id'] ?? map['projectId']),
       projectName: (map['project_name'] ?? map['projectName'] ?? '').toString(),
       extractNumber: _optionalText(map['extract_number'] ?? map['extractNumber']),
       status: (map['status'] ?? '').toString(),
       isFullyApproved: map['is_fully_approved'] == true || map['isFullyApproved'] == true,
       currentWaitingOn: _optionalText(map['current_waiting_on'] ?? map['currentWaitingOn']),
       createdAt: parseDate(map['created_at'] ?? map['createdAt']),
-      updatedAt: parseDate(map['updated_at'] ?? map['updatedAt']),
+      updatedAt: parseDateOrNull(map['updated_at'] ?? map['updatedAt']),
       approvedAt: parseDateOrNull(map['approved_at'] ?? map['approvedAt']),
       pathActions: actionsRaw is List
           ? actionsRaw
