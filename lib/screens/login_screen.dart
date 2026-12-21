@@ -3,10 +3,13 @@ import '../models/user_model.dart';
 import '../services/auth_persistence.dart';
 import '../services/last_project_persistence.dart';
 import '../services/password_reset_message.dart';
+import '../services/route_persistence.dart';
+import '../services/route_restore.dart';
 import '../services/storage_service.dart';
 import '../services/auth_token_session.dart';
 import '../widgets/system_lock_watch.dart';
 import 'home_screen.dart';
+import 'invoices_owner_verify_screen.dart';
 
 /// شاشة تسجيل الدخول - البريد الإلكتروني يحدد المستخدم ودوره
 class LoginScreen extends StatefulWidget {
@@ -77,7 +80,9 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      await saveCurrentUser(user);
+      // احفظ مسار ما بعد الدخول (مثل verify/<token> من شاشة الزائر).
+      final pendingRoute = await getLastRoute() ?? await getInitialRoute();
+      await saveCurrentUser(user, pendingRoute);
       try {
         final records = await _db.getAttendanceRecordsByUser(user.id);
         if (records.isNotEmpty) {
@@ -96,11 +101,28 @@ class _LoginScreenState extends State<LoginScreen> {
         }
       } catch (_) {}
       if (!mounted) return;
+
+      Widget destination = HomeScreen(currentUser: user);
+      final route = pendingRoute?.trim() ?? '';
+      if (route.isNotEmpty && route != 'home') {
+        if (route.startsWith('verify/')) {
+          final token = route.substring('verify/'.length).trim();
+          if (token.isNotEmpty) {
+            destination = InvoicesOwnerVerifyScreen(
+              currentUser: user,
+              verifyToken: token,
+            );
+          }
+        } else {
+          destination = getScreenForRoute(route, user) ?? destination;
+        }
+      }
+
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
           builder: (_) => SystemLockWatch(
             user: user,
-            child: HomeScreen(currentUser: user),
+            child: destination,
           ),
         ),
       );

@@ -3648,6 +3648,18 @@ class ApiStorageService {
     );
   }
 
+  /// تحقق عام من QR بدون تسجيل دخول (لا يرسل userId / لا يشترط توكن).
+  Future<InvoicesOwnerVerifyData> verifyInvoicesOwnerPublic(String token) async {
+    final path = 'invoices-owner/public-verify/${Uri.encodeComponent(token)}';
+    final r = await _httpGet(Uri.parse(_path(path)));
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: path);
+    }
+    return InvoicesOwnerVerifyData.fromMap(
+      Map<String, dynamic>.from(jsonDecode(r.body) as Map),
+    );
+  }
+
   Future<Map<String, String>> getInvoicesOwnerAttachmentData({
     required int invoiceId,
     required int attachmentId,
@@ -3655,6 +3667,23 @@ class ApiStorageService {
   }) async {
     final path =
         'invoices-owner/$invoiceId/attachments/$attachmentId?userId=$userId';
+    final r = await _httpGet(Uri.parse(_path(path)));
+    if (r.statusCode >= 400) throw _apiHttpException(r, path: path);
+    final map = Map<String, dynamic>.from(jsonDecode(r.body) as Map);
+    return {
+      'file_name': (map['file_name'] ?? '').toString(),
+      'mime_type': (map['mime_type'] ?? '').toString(),
+      'data_base64': (map['data_base64'] ?? '').toString(),
+    };
+  }
+
+  /// تحميل مرفق عبر رابط التحقق العام (بعد الاعتماد النهائي فقط).
+  Future<Map<String, String>> getInvoicesOwnerPublicAttachmentData({
+    required String token,
+    required int attachmentId,
+  }) async {
+    final path =
+        'invoices-owner/public-verify/${Uri.encodeComponent(token)}/attachments/$attachmentId';
     final r = await _httpGet(Uri.parse(_path(path)));
     if (r.statusCode >= 400) throw _apiHttpException(r, path: path);
     final map = Map<String, dynamic>.from(jsonDecode(r.body) as Map);

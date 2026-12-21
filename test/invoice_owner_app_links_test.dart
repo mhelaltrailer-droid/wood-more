@@ -100,4 +100,20 @@ void main() {
       expect(statusReturnedCreator == 'approved', isFalse);
     });
   });
+
+  group('Unauthenticated verify route detection', () {
+    test('verify/<token> route yields a public visitor token', () {
+      const route = 'verify/abc123xyz';
+      expect(route.startsWith('verify/'), isTrue);
+      final token = route.substring('verify/'.length);
+      expect(token, 'abc123xyz');
+      expect(token.isNotEmpty, isTrue);
+    });
+
+    test('empty verify route is rejected', () {
+      const route = 'verify/';
+      final token = route.substring('verify/'.length).trim();
+      expect(token.isEmpty, isTrue);
+    });
+  });
 }

@@ -128,18 +128,14 @@ void _navigateToVerify(String token) async {
     debugPrint('Navigator context not ready yet');
     return;
   }
-  
-  // Check if user is logged in
+
+  // Save so employee login can return to the authenticated verify screen.
+  await saveLastRoute('verify/$token');
+
   final user = await getStoredUser();
-  if (user == null) {
-    debugPrint('User not logged in, need to show login first');
-    // Save the token to navigate after login
-    await saveLastRoute('verify/$token');
-    return;
-  }
-  
-  // Navigate to verify screen
   if (!context.mounted) return;
+
+  // Logged-in: full authenticated verify. Visitor: public verify (no login).
   Navigator.of(context).push(
     MaterialPageRoute(
       builder: (_) => InvoicesOwnerVerifyScreen(
@@ -173,7 +169,7 @@ class WoodAndMoreApp extends StatelessWidget {
   }
 }
 
-/// Shows LoginScreen or HomeScreen depending on stored user. When using API, validates session so that after docker down / backend unavailable we ask for login again.
+/// Shows LoginScreen, public verify, or HomeScreen depending on stored user / deep link.
 class _AuthGate extends StatelessWidget {
   const _AuthGate();
 
@@ -182,7 +178,7 @@ class _AuthGate extends StatelessWidget {
     if (user == null) return null;
     final storage = getStorage();
     if (storage is ApiStorageService) {
-      // جلسة محفوظة من نسخة قديمة بدون توكن → تسجيل دخول مرة واحدة.
+      // جلسة محفوظة من نسخة قديمة بدون توكن → تسجيل دخول مرة أخرى.
       if (!hasStoredAuthToken) {
         await clearCurrentUser();
         return null;
@@ -204,6 +200,14 @@ class _AuthGate extends StatelessWidget {
     return user;
   }
 
+  /// عند عدم تسجيل الدخول: افتح التحقق العام إن كان الرابط `#/verify/<token>`.
+  Future<String?> _publicVerifyTokenIfAny() async {
+    final name = await getInitialRoute() ?? await getLastRoute();
+    if (name == null || !name.startsWith('verify/')) return null;
+    final token = name.substring('verify/'.length).trim();
+    return token.isEmpty ? null : token;
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<UserModel?>(
@@ -221,7 +225,21 @@ class _AuthGate extends StatelessWidget {
             child: _HomeWithRouteRestore(user: user),
           );
         }
-        return const LoginScreen();
+        return FutureBuilder<String?>(
+          future: _publicVerifyTokenIfAny(),
+          builder: (context, verifySnap) {
+            if (verifySnap.connectionState == ConnectionState.waiting) {
+              return const Scaffold(
+                body: Center(child: CircularProgressIndicator()),
+              );
+            }
+            final token = verifySnap.data;
+            if (token != null) {
+              return InvoicesOwnerVerifyScreen(verifyToken: token);
+            }
+            return const LoginScreen();
+          },
+        );
       },
     );
   }
