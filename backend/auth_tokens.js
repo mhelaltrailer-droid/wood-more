@@ -89,6 +89,13 @@ function isPublicRoute(method, path) {
   if (m === 'GET' && p === '/system-lock') return true;
   // النسخ القديمة لازم تقدر تنزّل التحديث حتى بعد انتهاء فترة السماح.
   if ((m === 'GET' || m === 'HEAD') && p.startsWith('/app-release/')) return true;
+  // QR verification for printed owner-invoice folders (no login).
+  if (
+    (m === 'GET' || m === 'HEAD') &&
+    p.startsWith('/invoices-owner/public-verify/')
+  ) {
+    return true;
+  }
   return false;
 }
 

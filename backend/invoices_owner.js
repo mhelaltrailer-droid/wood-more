@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { formatArDateTimeEgypt } = require('./egypt_local_time');
+const { createIpLimiter, clientIp } = require('./passwords');
 const {
   isR2Configured,
   stripBase64Payload,
@@ -713,6 +714,48 @@ function ioGenerateVerifyToken() {
   return crypto.randomBytes(24).toString('base64url');
 }
 
+/** Per-IP limits for unauthenticated QR verify endpoints. */
+const ioPublicVerifyLimiter = createIpLimiter({
+  max: 60,
+  windowMs: 5 * 60 * 1000,
+});
+const ioPublicAttachmentLimiter = createIpLimiter({
+  max: 30,
+  windowMs: 5 * 60 * 1000,
+});
+
+/**
+ * Public QR tokens are URL-safe base64url (currently 32 chars from 24 bytes).
+ * Reject empty / clearly malformed values before hitting the DB.
+ */
+function ioIsWellFormedVerifyToken(token) {
+  const t = String(token || '').trim();
+  if (!t) return false;
+  if (t.length < 16 || t.length > 128) return false;
+  return /^[A-Za-z0-9_-]+$/.test(t);
+}
+
+/** path_actions for public visitors: no comments/notes. */
+function ioPublicPathAction(a) {
+  return {
+    id: parseInt(a.id, 10),
+    actor_user_id: parseInt(a.actor_user_id, 10),
+    actor_user_name: a.actor_user_name,
+    action: a.action,
+    created_at: a.created_at,
+  };
+}
+
+/** Attachment metadata only (no base64) — used after final approval. */
+function ioPublicAttachmentMeta(a) {
+  return {
+    id: parseInt(a.id, 10),
+    file_name: a.file_name,
+    mime_type: a.mime_type,
+    created_at: a.created_at,
+  };
+}
+
 /** Ensure invoice has a verify_token; create if missing (lazy backfill). */
 async function ioEnsureVerifyToken(pool, invoiceId) {
   const r = await pool.query(
@@ -1328,6 +1371,135 @@ function registerInvoicesOwnerRoutes(app, pool, deps) {
       res.status(500).json({ error: String(e.message) });
     }
   });
+
+  /**
+   * Public QR verify (no login): visitor-safe fields only.
+   * Attachments metadata is returned only when status === approved.
+   */
+  app.get('/invoices-owner/public-verify/:token', async (req, res) => {
+    try {
+      if (!ioPublicVerifyLimiter.allow(clientIp(req))) {
+        return res.status(429).json({
+          error: 'rate_limited',
+          message: 'Too many requests. Please try again later.',
+        });
+      }
+      const token = String(req.params.token || '').trim();
+      if (!token) return res.status(400).json({ error: 'token required' });
+      if (!ioIsWellFormedVerifyToken(token)) {
+        return res.status(400).json({ error: 'invalid token' });
+      }
+      const r = await pool.query(
+        `SELECT id, project_id, project_name, extract_number, status,
+                created_at, approved_at
+         FROM invoices_owner WHERE verify_token = $1`,
+        [token],
+      );
+      if (r.rows.length === 0) {
+        return res.status(404).json({ error: 'not found' });
+      }
+      const row = r.rows[0];
+      const isFullyApproved = row.status === IO_STATUS.APPROVED;
+      const act = await pool.query(
+        `SELECT * FROM invoices_owner_actions WHERE invoice_id = $1 ORDER BY created_at ASC, id ASC`,
+        [row.id],
+      );
+      const primaryAdminUserId = await ioPrimaryAdminUserId(pool);
+      const pathActions = act.rows.filter((a) =>
+        ioActionVisibleOnInvoicePath(a, primaryAdminUserId),
+      );
+      const chain = await ioLoadCirculationChain(pool);
+      let currentWaitingOn = null;
+      if (String(row.status) !== IO_STATUS.APPROVED && String(row.status) !== IO_STATUS.RETURNED_CREATOR) {
+        const step = chain.find((s) => s.status === row.status);
+        if (step) currentWaitingOn = step.name;
+      }
+
+      let attachments = [];
+      if (isFullyApproved) {
+        const att = await pool.query(
+          `SELECT id, file_name, mime_type, created_at
+           FROM invoices_owner_attachments WHERE invoice_id = $1 ORDER BY id`,
+          [row.id],
+        );
+        attachments = att.rows.map(ioPublicAttachmentMeta);
+      }
+
+      res.json({
+        project_id: row.project_id != null ? parseInt(row.project_id, 10) : null,
+        project_name: row.project_name || '',
+        extract_number: row.extract_number ? String(row.extract_number) : null,
+        status: row.status,
+        is_fully_approved: isFullyApproved,
+        current_waiting_on: currentWaitingOn,
+        created_at: row.created_at,
+        approved_at: row.approved_at || null,
+        path_actions: pathActions.map(ioPublicPathAction),
+        attachments_available: isFullyApproved,
+        attachments: isFullyApproved ? attachments : [],
+      });
+    } catch (e) {
+      res.status(500).json({ error: String(e.message) });
+    }
+  });
+
+  /**
+   * Public attachment download keyed by verify_token.
+   * Strict gate: only after final approval (status === approved).
+   * Response shape matches the authenticated attachment endpoint.
+   */
+  app.get(
+    '/invoices-owner/public-verify/:token/attachments/:attachmentId',
+    async (req, res) => {
+      try {
+        if (!ioPublicAttachmentLimiter.allow(clientIp(req))) {
+          return res.status(429).json({
+            error: 'rate_limited',
+            message: 'Too many requests. Please try again later.',
+          });
+        }
+        const token = String(req.params.token || '').trim();
+        const attachmentId = parseInt(String(req.params.attachmentId || ''), 10);
+        if (!token) return res.status(400).json({ error: 'token required' });
+        if (!ioIsWellFormedVerifyToken(token)) {
+          return res.status(400).json({ error: 'invalid token' });
+        }
+        if (Number.isNaN(attachmentId)) {
+          return res.status(400).json({ error: 'invalid' });
+        }
+        const rq = await pool.query(
+          `SELECT id, status FROM invoices_owner WHERE verify_token = $1`,
+          [token],
+        );
+        if (rq.rows.length === 0) {
+          return res.status(404).json({ error: 'not found' });
+        }
+        const invoice = rq.rows[0];
+        if (String(invoice.status) !== IO_STATUS.APPROVED) {
+          return res.status(403).json({
+            error: 'attachments_locked',
+            message: 'Attachments are only available after final approval.',
+          });
+        }
+        const r = await pool.query(
+          `SELECT file_name, mime_type, data_base64, storage_backend, storage_key
+           FROM invoices_owner_attachments
+           WHERE id = $1 AND invoice_id = $2`,
+          [attachmentId, invoice.id],
+        );
+        if (r.rows.length === 0) return res.status(404).json({ error: 'not found' });
+        const dataBase64 = await ioLoadAttachmentBase64(r.rows[0]);
+        if (!dataBase64) return res.status(404).json({ error: 'attachment_empty' });
+        res.json({
+          file_name: r.rows[0].file_name,
+          mime_type: r.rows[0].mime_type,
+          data_base64: dataBase64,
+        });
+      } catch (e) {
+        res.status(500).json({ error: String(e.message) });
+      }
+    },
+  );
 
   app.get('/invoices-owner/chain', async (req, res) => {
     try {
@@ -2683,4 +2855,7 @@ module.exports = {
   ioCanDeleteAttachment,
   ioIsCurrentAssignee,
   ioPickMonthlyChecklistInvoice,
+  ioIsWellFormedVerifyToken,
+  ioPublicPathAction,
+  ioPublicAttachmentMeta,
 };
