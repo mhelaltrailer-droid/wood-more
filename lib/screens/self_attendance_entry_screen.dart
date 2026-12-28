@@ -68,9 +68,9 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
   List<ProjectModel> _projects = [];
   List<_AttendanceCardState> _cards = [];
   bool _loading = true;
-  _AttendanceSaveStage? _savingStage;
+  int? _savingWorkerId;
 
-  bool get _saving => _savingStage != null;
+  bool get _saving => _savingWorkerId != null;
   String? _error;
 
   bool get _isPrimaryAdmin => widget.currentUser.isPrimaryAdmin;
@@ -278,33 +278,6 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
     await _load();
   }
 
-  String _nowTime() {
-    final now = TimeOfDay.now();
-    return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-  }
-
-  void _markAllPresent() {
-    if (!_canEditSelectedDate || _saving) return;
-    setState(() {
-      for (final card in _cards) {
-        card.status = 'present';
-        if (card.checkin.text.trim().isEmpty) {
-          card.checkin.text = card.record.plannedCheckin ?? _nowTime();
-        }
-      }
-    });
-  }
-
-  void _markPresentCheckedOut() {
-    if (!_canEditSelectedDate || _saving) return;
-    setState(() {
-      for (final card in _cards) {
-        if (card.status == 'present' && card.checkout.text.trim().isEmpty) {
-          card.checkout.text = _nowTime();
-        }
-      }
-    });
-  }
 
   List<ProjectModel> get _projectItems {
     final list = _projects.where((p) => p.name != 'أخرى').toList();
@@ -328,9 +301,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
     _AttendanceCardState? onlyCard,
   }) {
     if (_cards.isEmpty) return 'لا يوجد عمال ذاتي نشطون';
-    final selectedCards = onlyCard != null
-        ? [if (onlyCard.status != null) onlyCard]
-        : _cards.where((card) => card.status != null).toList();
+    final selectedCards = [if (onlyCard?.status != null) onlyCard!];
     if (selectedCards.isEmpty) {
       return stage == _AttendanceSaveStage.attendance
           ? 'سجّل حالة عامل واحد على الأقل'
@@ -377,7 +348,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
 
   Future<void> _save(
     _AttendanceSaveStage stage, {
-    _AttendanceCardState? onlyCard,
+    required _AttendanceCardState onlyCard,
   }) async {
     if (!_canEditSelectedDate) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -398,15 +369,13 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
     }
     final db = getStorage();
     if (db is! ApiStorageService) return;
-    setState(() => _savingStage = stage);
+    setState(() => _savingWorkerId = onlyCard.record.workerId);
     try {
       await db.saveSelfAttendanceDay(
         actorUserId: widget.currentUser.id,
         attendanceDate: selfPlanFormatYmd(_date),
         records: [
-          for (final card in onlyCard != null
-              ? [onlyCard]
-              : _cards.where((card) => card.status != null))
+          for (final card in [onlyCard])
             {
               'workerId': card.record.workerId,
               'status': card.status,
@@ -432,15 +401,10 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            onlyCard != null
-                ? 'تم حفظ ${onlyCard.record.workerName ?? 'العامل'}'
-                : stage == _AttendanceSaveStage.attendance
-                    ? 'تم حفظ الحضور، ويمكن تسجيل الانصراف لاحقًا'
-                    : 'تم حفظ الانصراف',
+            'تم حفظ ${onlyCard.record.workerName ?? 'العامل'}',
           ),
         ),
       );
-      await _load();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -450,7 +414,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
         ),
       );
     } finally {
-      if (mounted) setState(() => _savingStage = null);
+      if (mounted) setState(() => _savingWorkerId = null);
     }
   }
 
@@ -594,7 +558,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            OutlinedButton.icon(
+            FilledButton.icon(
               onPressed: enabled
                   ? () => _save(
                         card.status == 'present' &&
@@ -604,8 +568,22 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
                         onlyCard: card,
                       )
                   : null,
-              icon: const Icon(Icons.save_outlined),
+              icon: _savingWorkerId == card.record.workerId
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.save_outlined),
               label: const Text('حفظ'),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF1B5E20),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
             ),
           ],
         ),
@@ -664,92 +642,11 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
                         style: TextStyle(color: Colors.orange.shade800),
                       ),
                     ],
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _canEditSelectedDate && !_saving
-                                ? _markAllPresent
-                                : null,
-                            icon: const Icon(Icons.done_all),
-                            label: const Text('حضور الكل'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _canEditSelectedDate && !_saving
-                                ? _markPresentCheckedOut
-                                : null,
-                            icon: const Icon(Icons.logout),
-                            label: const Text('انصراف الحاضرين'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'تقدر تحفظ كل عامل لوحده من زرار الحفظ اللي في كارته، أو تسجل مجموعة وتحفظ كل الحضور مرة واحدة. اللي لسه ما اتسجلش يفضل لم يُسجَّل.',
-                    ),
                     const SizedBox(height: 16),
                     if (_cards.isEmpty)
                       const Center(child: Text('لا يوجد عمال ذاتي نشطون'))
                     else
                       ..._cards.map(_buildCard),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: _canEditSelectedDate && !_saving
-                                ? () => _save(_AttendanceSaveStage.attendance)
-                                : null,
-                            icon:
-                                _savingStage == _AttendanceSaveStage.attendance
-                                    ? const SizedBox(
-                                        width: 20,
-                                        height: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: Colors.white,
-                                        ),
-                                      )
-                                    : const Icon(Icons.login),
-                            label: const Text('حفظ كل الحضور'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFF1B5E20),
-                              padding:
-                                  const EdgeInsets.symmetric(vertical: 14),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: _canEditSelectedDate && !_saving
-                                ? () => _save(_AttendanceSaveStage.checkout)
-                                : null,
-                            icon: _savingStage == _AttendanceSaveStage.checkout
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : const Icon(Icons.logout),
-                            label: const Text('حفظ كل الانصراف'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFF455A64),
-                              padding:
-                                  const EdgeInsets.symmetric(vertical: 14),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
                   ],
                 ),
     );

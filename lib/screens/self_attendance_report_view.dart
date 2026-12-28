@@ -46,6 +46,7 @@ class _SelfAttendanceReportViewState extends State<SelfAttendanceReportView> {
     _dateFrom = today;
     _dateTo = today;
     _loadFilters();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _runReport());
   }
 
   @override
@@ -310,7 +311,7 @@ class _SelfAttendanceReportViewState extends State<SelfAttendanceReportView> {
     if (!_hasSearched) {
       return Center(
         child: Text(
-          'اضغط «عرض التقرير» بعد ضبط الفلاتر',
+          'اضغط «تحديث» بعد ضبط الفلاتر',
           style: TextStyle(color: Colors.grey.shade600),
         ),
       );
@@ -512,8 +513,8 @@ class _SelfAttendanceReportViewState extends State<SelfAttendanceReportView> {
                             color: Colors.white,
                           ),
                         )
-                      : const Icon(Icons.table_chart),
-                  label: Text(_loading ? 'جاري التحميل...' : 'عرض التقرير'),
+                      : const Icon(Icons.refresh),
+                  label: Text(_loading ? 'جاري التحديث...' : 'تحديث'),
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFF1B5E20),
                     padding: const EdgeInsets.symmetric(vertical: 14),
