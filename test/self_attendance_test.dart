@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wood_and_more_app/models/self_attendance_model.dart';
 import 'package:wood_and_more_app/models/project_location_model.dart';
+import 'package:wood_and_more_app/models/self_attendance_model.dart';
 import 'package:wood_and_more_app/services/icon_visibility_service.dart';
 import 'package:wood_and_more_app/widgets/self_plan_location_picker.dart';
 

@@ -497,7 +497,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
               ),
               items: [
                 ..._projectItems.map(
-                  (project) => DropdownMenuItem<int?>(
+                  (project) => DropdownMenuItem<int>(
                     value: project.id,
                     child: Text(
                       project.name,
