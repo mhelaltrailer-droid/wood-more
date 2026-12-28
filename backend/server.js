@@ -5819,6 +5819,55 @@ app.put('/self-attendance/day', async (req, res) => {
   }
 });
 
+app.delete('/self-attendance', async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const actor = await getSelfExecActor(req.body?.actorUserId);
+    if (!actor || !primaryAdminPowersActive(actor.email, req)) {
+      return res.status(403).json({
+        error: 'forbidden',
+        message: 'حذف حضور الذاتي للمسؤول الأساسي فقط',
+      });
+    }
+    const workerId = parseInt(String(req.body?.workerId ?? ''), 10);
+    const attendanceDate = _yyyyMmDd(req.body?.attendanceDate ?? req.body?.date);
+    if (!Number.isFinite(workerId) || workerId <= 0 || !attendanceDate) {
+      return res.status(400).json({ error: 'workerId and attendanceDate required' });
+    }
+
+    await client.query('BEGIN');
+    const deleted = await client.query(
+      `DELETE FROM self_attendance
+       WHERE worker_id = $1 AND attendance_date = $2::date
+       RETURNING id`,
+      [workerId, attendanceDate],
+    );
+    if (!deleted.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'attendance_not_found' });
+    }
+    await client.query(
+      `UPDATE self_plan_executions e
+       SET actual_checkin = NULL,
+           actual_checkout = NULL
+       FROM self_plans p
+       WHERE e.plan_id = p.id
+         AND p.worker_id = $1
+         AND p.plan_date = $2::date`,
+      [workerId, attendanceDate],
+    );
+    await client.query('COMMIT');
+    res.json({ ok: true, workerId, attendanceDate });
+  } catch (e) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {}
+    res.status(500).json({ error: String(e.message) });
+  } finally {
+    client.release();
+  }
+});
+
 // ——— Self-execution plans (خطة عمل الغد/اليوم الذاتي) ———
 // لا تُدرج في تقارير المهندسين / التتبع الأسبوعي — جداول منفصلة بالكامل.
 
