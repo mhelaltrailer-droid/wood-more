@@ -4,11 +4,12 @@ import '../models/user_model.dart';
 import '../services/route_persistence.dart';
 import '../services/route_restore.dart';
 import 'home_screen.dart';
+import 'self_attendance_entry_screen.dart';
 import 'self_today_plan_screen.dart';
 import 'self_tomorrow_plan_screen.dart';
 import 'self_workers_screen.dart';
 
-/// محور إدارة الذاتي: العمالة + خطط اليوم/الغد (الذاتي).
+/// محور إدارة الذاتي: العمالة + الحضور + خطط اليوم/الغد (الذاتي).
 class SelfExecHubScreen extends StatelessWidget {
   final UserModel currentUser;
 
@@ -29,6 +30,14 @@ class SelfExecHubScreen extends StatelessWidget {
       title: 'خطة عمل الغد (الذاتي)',
       subtitle: 'إنشاء خطط الذاتي ليوم التنفيذ',
       icon: Icons.event_note_outlined,
+      enabled: true,
+    ),
+    _SelfExecChild(
+      id: 'self_attendance',
+      routeName: 'self-attendance',
+      title: 'حضور وانصراف الذاتي',
+      subtitle: 'تسجيل حضور وانصراف عمال HDF / WPC',
+      icon: Icons.fact_check_outlined,
       enabled: true,
     ),
     _SelfExecChild(
@@ -85,6 +94,7 @@ class SelfExecHubScreen extends StatelessWidget {
     final Widget? screen = switch (child.id) {
       'self_workers' => SelfWorkersScreen(currentUser: currentUser),
       'self_tomorrow_plan' => SelfTomorrowPlanScreen(currentUser: currentUser),
+      'self_attendance' => SelfAttendanceEntryScreen(currentUser: currentUser),
       'self_today_plan' => SelfTodayPlanScreen(currentUser: currentUser),
       _ => null,
     };
