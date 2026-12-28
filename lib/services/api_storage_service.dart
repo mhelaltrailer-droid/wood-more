@@ -12,6 +12,7 @@ import '../models/building_model.dart';
 import '../models/supervisor_model.dart';
 import '../models/self_worker_model.dart';
 import '../models/self_plan_model.dart';
+import '../models/self_attendance_model.dart';
 import '../models/contractor_model.dart';
 import '../models/project_stock_model.dart';
 import '../models/project_stock_ledger_model.dart';
@@ -1663,6 +1664,74 @@ class ApiStorageService {
     final r = await http.delete(uri, headers: _reqHeaders());
     if (r.statusCode >= 400) {
       throw _apiHttpException(r, path: 'self-plans/$id');
+    }
+  }
+
+  Future<List<SelfAttendanceModel>> getSelfAttendance({
+    required int actorUserId,
+    String? date,
+    String? from,
+    String? to,
+    bool includeActiveWorkers = false,
+    int? workerId,
+    String? specialty,
+    int? projectId,
+    String? status,
+  }) async {
+    final params = <String, String>{
+      'actorUserId': actorUserId.toString(),
+    };
+    if (date != null && date.isNotEmpty) params['date'] = date;
+    if (from != null && from.isNotEmpty) params['from'] = from;
+    if (to != null && to.isNotEmpty) params['to'] = to;
+    if (includeActiveWorkers) params['includeActiveWorkers'] = '1';
+    if (workerId != null && workerId > 0) {
+      params['workerId'] = workerId.toString();
+    }
+    final spec = specialty?.trim().toUpperCase();
+    if (spec == 'HDF' || spec == 'WPC') params['specialty'] = spec!;
+    if (projectId != null && projectId > 0) {
+      params['projectId'] = projectId.toString();
+    }
+    final st = status?.trim().toLowerCase();
+    if (st == 'present' || st == 'absent' || st == 'leave') {
+      params['status'] = st!;
+    }
+    final uri = Uri.parse(_path('self-attendance')).replace(
+      queryParameters: params,
+    );
+    final r = await http.get(uri, headers: _reqHeaders());
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-attendance');
+    }
+    final decoded = jsonDecode(r.body);
+    if (decoded is! List) return [];
+    return decoded
+        .map(
+          (e) => SelfAttendanceModel.fromMap(
+            Map<String, dynamic>.from(e as Map),
+          ),
+        )
+        .toList();
+  }
+
+  Future<void> saveSelfAttendanceDay({
+    required int actorUserId,
+    required String attendanceDate,
+    required List<Map<String, dynamic>> records,
+  }) async {
+    final uri = Uri.parse(_path('self-attendance/day'));
+    final r = await http.put(
+      uri,
+      body: jsonEncode({
+        'actorUserId': actorUserId,
+        'attendanceDate': attendanceDate,
+        'records': records,
+      }),
+      headers: _reqHeaders({'Content-Type': 'application/json'}),
+    );
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-attendance/day');
     }
   }
 

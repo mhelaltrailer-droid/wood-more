@@ -17,6 +17,7 @@ import '../utils/pdf_share.dart';
 import '../utils/self_exec_report_display.dart';
 import '../utils/self_plan_dates.dart';
 import '../utils/work_plan_tracking_display.dart';
+import 'self_attendance_report_view.dart';
 
 class _SelfReportRow {
   final SelfPlanModel plan;
@@ -104,7 +105,7 @@ class _SelfReportRow {
   }
 }
 
-/// تقارير الذاتي — قراءة فقط لمدير المشاريع وAdmin.
+/// تقارير الذاتي — خطط وحضور، قراءة فقط لمدير المشروعات وOperations Manager وAdmin.
 class SelfExecReportsScreen extends StatefulWidget {
   final UserModel currentUser;
 
@@ -122,6 +123,7 @@ class _SelfExecReportsScreenState extends State<SelfExecReportsScreen> {
 
   /// false = خطة اليوم، true = خطة الغد
   bool _tomorrowPlan = false;
+  bool _attendanceMode = false;
 
   /// مشترك بين الـ Scrollbar والسكرول الأفقي للجدول (مطلوب على الويب لسحب الشريط)
   final ScrollController _hScrollController = ScrollController();
@@ -603,6 +605,33 @@ class _SelfExecReportsScreenState extends State<SelfExecReportsScreen> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment<bool>(
+                  value: false,
+                  label: Text('خطط الذاتي'),
+                  icon: Icon(Icons.assignment_outlined, size: 18),
+                ),
+                ButtonSegment<bool>(
+                  value: true,
+                  label: Text('حضور وانصراف'),
+                  icon: Icon(Icons.fact_check_outlined, size: 18),
+                ),
+              ],
+              selected: {_attendanceMode},
+              onSelectionChanged: (selected) {
+                setState(() => _attendanceMode = selected.first);
+              },
+            ),
+          ),
+          Expanded(
+            child: _attendanceMode
+                ? SelfAttendanceReportView(currentUser: widget.currentUser)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
           Expanded(
             flex: 11,
             child: SingleChildScrollView(
@@ -819,6 +848,9 @@ class _SelfExecReportsScreenState extends State<SelfExecReportsScreen> {
           ),
           const Divider(height: 1),
           Expanded(flex: 10, child: _buildTableArea()),
+                    ],
+                  ),
+          ),
         ],
       ),
     );

@@ -278,6 +278,7 @@ class IconVisibilityService {
       operationManagerCustodyBalancesExpensesIcon,
       meetingsIcon,
       invoicesOwnerIcon,
+      selfExecReportsIcon,
       contInvoicesIcon,
       contractorAccountsIcon,
     ],
@@ -317,6 +318,9 @@ class IconVisibilityService {
   ];
 
   static bool _defaultVisible(String role, String iconId) {
+    if (role == roleOperationManager && iconId == 'self_exec_reports') {
+      return false;
+    }
     if (iconId == 'contractor_accounts') {
       return role == roleAppAdmin || role == roleSubAdmin;
     }

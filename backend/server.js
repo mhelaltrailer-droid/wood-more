@@ -2221,6 +2221,31 @@ async function ensureSelfExecTables() {
       'CREATE INDEX IF NOT EXISTS idx_self_plan_executions_plan_id ON self_plan_executions(plan_id)',
     ).catch(() => {});
 
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS self_attendance (
+        id SERIAL PRIMARY KEY,
+        worker_id INTEGER NOT NULL REFERENCES self_workers(id),
+        attendance_date DATE NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('present', 'absent', 'leave')),
+        project_id INTEGER,
+        project_name TEXT,
+        work_location TEXT,
+        planned_checkin TIME,
+        actual_checkin TIME,
+        actual_checkout TIME,
+        notes TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (worker_id, attendance_date)
+      )
+    `);
+    await pool.query(
+      'CREATE INDEX IF NOT EXISTS idx_self_attendance_date ON self_attendance(attendance_date)',
+    ).catch(() => {});
+    await pool.query(
+      'CREATE INDEX IF NOT EXISTS idx_self_attendance_worker_id ON self_attendance(worker_id)',
+    ).catch(() => {});
+
     console.log('ensureSelfExecTables: ok');
   } catch (e) {
     console.warn('ensureSelfExecTables:', e.message);
@@ -2244,7 +2269,8 @@ function canReadSelfWorkers(user) {
     role === 'general_supervisor' ||
     role === 'app_admin' ||
     role === 'sub_admin' ||
-    role === 'projects_manager'
+    role === 'projects_manager' ||
+    role === 'operation_manager'
   );
 }
 
@@ -2282,6 +2308,153 @@ function canCreateOrExecuteSelfPlans(user) {
 function canAdminManageSelfPlans(user, req) {
   if (!user) return false;
   return primaryAdminPowersActive(user.email, req);
+}
+
+function _cairoDateYmd(date = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+function _dateYmdValue(value) {
+  if (!value) return null;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return [
+      value.getFullYear(),
+      String(value.getMonth() + 1).padStart(2, '0'),
+      String(value.getDate()).padStart(2, '0'),
+    ].join('-');
+  }
+  const raw = String(value).trim();
+  return /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : null;
+}
+
+function _addDaysYmd(ymd, days) {
+  const [y, m, d] = String(ymd).split('-').map((x) => parseInt(x, 10));
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+function canReadSelfAttendance(user, req) {
+  if (canReadSelfWorkers(user)) return true;
+  return !!(user && primaryAdminPowersActive(user.email, req));
+}
+
+function canWriteSelfAttendance(user, req, attendanceDate) {
+  if (!user || !attendanceDate) return false;
+  if (primaryAdminPowersActive(user.email, req)) {
+    return attendanceDate <= _cairoDateYmd();
+  }
+  if (String(user.role || '').trim() !== 'general_supervisor') return false;
+  const today = _cairoDateYmd();
+  return attendanceDate === today || attendanceDate === _addDaysYmd(today, -1);
+}
+
+function _selfWorkLocationText(raw) {
+  const loc = _parseJsonMaybe(raw);
+  if (!loc || typeof loc !== 'object') return null;
+  if (String(loc.mode || '') === 'manual') {
+    return String(loc.manualText ?? loc.manual_text ?? '').trim() || null;
+  }
+  const names = loc.locationNames ?? loc.location_names;
+  if (Array.isArray(names) && names.length) {
+    return names.map((x) => String(x).trim()).filter(Boolean).join(' › ') || null;
+  }
+  const locationId = loc.locationId ?? loc.location_id;
+  return locationId ? `موقع #${locationId}` : null;
+}
+
+function mapSelfAttendanceRow(row) {
+  const checkin = row.actual_checkin ? String(row.actual_checkin).slice(0, 5) : null;
+  const checkout = row.actual_checkout ? String(row.actual_checkout).slice(0, 5) : null;
+  const planned = row.planned_checkin ? String(row.planned_checkin).slice(0, 5) : null;
+  const checkinMins = _timeToMinutes(checkin);
+  const checkoutMins = _timeToMinutes(checkout);
+  const plannedMins = _timeToMinutes(planned);
+  return {
+    id: row.attendance_id == null ? null : parseInt(row.attendance_id, 10),
+    workerId: parseInt(row.worker_id, 10),
+    workerName: row.worker_name || null,
+    workerSpecialty: row.worker_specialty || null,
+    workerIsActive: row.worker_is_active === true || row.worker_is_active === 't',
+    attendanceDate: _dateYmdValue(row.attendance_date),
+    status: row.status || null,
+    projectId: row.project_id == null ? null : parseInt(row.project_id, 10),
+    projectName: row.project_name || null,
+    workLocation: row.work_location || null,
+    plannedCheckin: planned,
+    actualCheckin: checkin,
+    actualCheckout: checkout,
+    totalMinutes:
+      checkinMins != null && checkoutMins != null && checkoutMins > checkinMins
+        ? checkoutMins - checkinMins
+        : null,
+    lateMinutes:
+      checkinMins != null && plannedMins != null
+        ? Math.max(0, checkinMins - plannedMins)
+        : null,
+    notes: row.notes || null,
+    hasPlan: row.has_plan === true || row.has_plan === 't',
+  };
+}
+
+async function syncSelfAttendanceToPlanExecutions(client, attendanceDate, records) {
+  for (const record of records) {
+    await client.query(
+      `UPDATE self_plan_executions e
+       SET actual_checkin = $1::time,
+           actual_checkout = $2::time
+       FROM self_plans p
+       WHERE e.plan_id = p.id
+         AND p.worker_id = $3
+         AND p.plan_date = $4::date`,
+      [
+        record.status === 'present' ? record.actualCheckin : null,
+        record.status === 'present' ? record.actualCheckout : null,
+        record.workerId,
+        attendanceDate,
+      ],
+    );
+  }
+}
+
+async function upsertSelfAttendanceFromPlanExecution(client, plan, editedPlan, actualCheckin, actualCheckout) {
+  const workerId = parseInt(String(editedPlan?.workerId ?? plan.worker_id ?? ''), 10);
+  if (!Number.isFinite(workerId) || workerId <= 0) return;
+  const attendanceDate = _dateYmdValue(plan.plan_date);
+  if (!_yyyyMmDd(attendanceDate)) return;
+  const now = new Date().toISOString();
+  await client.query(
+    `INSERT INTO self_attendance (
+       worker_id, attendance_date, status, project_id, project_name,
+       work_location, planned_checkin, actual_checkin, actual_checkout,
+       notes, created_at, updated_at
+     ) VALUES ($1, $2::date, 'present', $3, $4, $5, $6::time, $7::time, $8::time, NULL, $9, $9)
+     ON CONFLICT (worker_id, attendance_date) DO UPDATE SET
+       status = 'present',
+       project_id = EXCLUDED.project_id,
+       project_name = EXCLUDED.project_name,
+       work_location = EXCLUDED.work_location,
+       planned_checkin = EXCLUDED.planned_checkin,
+       actual_checkin = EXCLUDED.actual_checkin,
+       actual_checkout = EXCLUDED.actual_checkout,
+       updated_at = EXCLUDED.updated_at`,
+    [
+      workerId,
+      attendanceDate,
+      editedPlan?.projectId ?? plan.project_id ?? null,
+      String(editedPlan?.projectName ?? plan.project_name ?? '').trim() || null,
+      _selfWorkLocationText(editedPlan?.workLocation ?? plan.work_location_json),
+      _normalizeTimeHHMM(editedPlan?.plannedCheckin) ||
+        (plan.planned_checkin ? String(plan.planned_checkin).slice(0, 5) : null),
+      actualCheckin,
+      actualCheckout,
+      now,
+    ],
+  );
 }
 
 function mapSelfWorkerRow(row) {
@@ -2525,6 +2698,7 @@ async function ensureHomeIconsVisibilitySetting() {
         invoices_owner: true,
         cont_invoices: false,
         contractor_accounts: false,
+        self_exec_reports: false,
       },
       app_admin: {
         attendance_reports: true,
@@ -5311,6 +5485,322 @@ app.patch('/self-workers/:id/active', async (req, res) => {
   }
 });
 
+// ——— Self-execution attendance (حضور وانصراف الذاتي) ———
+
+app.get('/self-attendance', async (req, res) => {
+  try {
+    const actor = await getSelfExecActor(req.query.actorUserId);
+    if (!canReadSelfAttendance(actor, req)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    const date = _yyyyMmDd(req.query.date);
+    const from = _yyyyMmDd(req.query.from) || date;
+    const to = _yyyyMmDd(req.query.to) || date;
+    if (!from || !to) {
+      return res.status(400).json({ error: 'date or from/to required (YYYY-MM-DD)' });
+    }
+    if (from > to) {
+      return res.status(400).json({ error: 'from must be <= to' });
+    }
+    const includeActiveWorkers =
+      String(req.query.includeActiveWorkers || '') === '1' ||
+      String(req.query.includeActiveWorkers || '').toLowerCase() === 'true';
+    const params = includeActiveWorkers && from === to ? [from] : [from, to];
+    const where = [];
+    const workerId = parseInt(String(req.query.worker_id ?? req.query.workerId ?? ''), 10);
+    if (Number.isFinite(workerId) && workerId > 0) {
+      params.push(workerId);
+      where.push(`w.id = $${params.length}`);
+    }
+    const specialty = String(req.query.specialty || '').trim().toUpperCase();
+    if (specialty === 'HDF' || specialty === 'WPC') {
+      params.push(specialty);
+      where.push(`UPPER(TRIM(w.specialty)) = $${params.length}`);
+    }
+    const status = String(req.query.status || '').trim().toLowerCase();
+    if (status === 'present' || status === 'absent' || status === 'leave') {
+      params.push(status);
+      where.push(`a.status = $${params.length}`);
+    }
+    const projectIdRaw = req.query.project_id ?? req.query.projectId ?? req.query.project;
+    if (projectIdRaw != null && String(projectIdRaw).trim() !== '') {
+      const projectId = parseInt(String(projectIdRaw), 10);
+      if (Number.isFinite(projectId) && projectId > 0) {
+        params.push(projectId);
+        where.push(`COALESCE(a.project_id, plan.project_id) = $${params.length}`);
+      } else {
+        params.push(String(projectIdRaw).trim());
+        where.push(`COALESCE(a.project_name, plan.project_name) = $${params.length}`);
+      }
+    }
+    const extraWhere = where.length ? `AND ${where.join(' AND ')}` : '';
+    const sql = includeActiveWorkers && from === to
+      ? `
+        SELECT
+          a.id AS attendance_id,
+          w.id AS worker_id,
+          w.name AS worker_name,
+          w.specialty AS worker_specialty,
+          w.is_active AS worker_is_active,
+          $1::date AS attendance_date,
+          a.status,
+          COALESCE(a.project_id, plan.project_id) AS project_id,
+          COALESCE(a.project_name, plan.project_name) AS project_name,
+          COALESCE(a.work_location, plan.work_location) AS work_location,
+          COALESCE(a.planned_checkin, plan.planned_checkin) AS planned_checkin,
+          a.actual_checkin,
+          a.actual_checkout,
+          a.notes,
+          plan.id IS NOT NULL AS has_plan
+        FROM self_workers w
+        LEFT JOIN self_attendance a
+          ON a.worker_id = w.id AND a.attendance_date = $1::date
+        LEFT JOIN LATERAL (
+          SELECT p.id, p.project_id, p.project_name, p.planned_checkin,
+                 NULL::text AS work_location
+          FROM self_plans p
+          WHERE p.worker_id = w.id AND p.plan_date = $1::date
+          ORDER BY CASE WHEN p.status = 'cancelled' THEN 1 ELSE 0 END, p.id DESC
+          LIMIT 1
+        ) plan ON true
+        WHERE (w.is_active = TRUE OR a.id IS NOT NULL)
+        ${extraWhere}
+        ORDER BY w.is_active DESC, w.name ASC, w.id ASC
+      `
+      : `
+        SELECT
+          a.id AS attendance_id,
+          w.id AS worker_id,
+          w.name AS worker_name,
+          w.specialty AS worker_specialty,
+          w.is_active AS worker_is_active,
+          a.attendance_date,
+          a.status,
+          COALESCE(a.project_id, plan.project_id) AS project_id,
+          COALESCE(a.project_name, plan.project_name) AS project_name,
+          a.work_location,
+          COALESCE(a.planned_checkin, plan.planned_checkin) AS planned_checkin,
+          a.actual_checkin,
+          a.actual_checkout,
+          a.notes,
+          plan.id IS NOT NULL AS has_plan
+        FROM self_attendance a
+        JOIN self_workers w ON w.id = a.worker_id
+        LEFT JOIN LATERAL (
+          SELECT p.id, p.project_id, p.project_name, p.planned_checkin
+          FROM self_plans p
+          WHERE p.worker_id = w.id AND p.plan_date = a.attendance_date
+          ORDER BY CASE WHEN p.status = 'cancelled' THEN 1 ELSE 0 END, p.id DESC
+          LIMIT 1
+        ) plan ON true
+        WHERE a.attendance_date >= $1::date AND a.attendance_date <= $2::date
+        ${extraWhere}
+        ORDER BY a.attendance_date ASC, w.name ASC, w.id ASC
+      `;
+    const r = await pool.query(sql, params);
+    const rows = r.rows.map((row) => {
+      const mapped = mapSelfAttendanceRow(row);
+      return mapped;
+    });
+    // Fill work location from the day plan when attendance has not been saved yet.
+    if (includeActiveWorkers && from === to) {
+      const plans = await pool.query(
+        `SELECT DISTINCT ON (worker_id) worker_id, work_location_json
+         FROM self_plans
+         WHERE plan_date = $1::date
+         ORDER BY worker_id, CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END, id DESC`,
+        [from],
+      );
+      const locations = new Map(
+        plans.rows.map((row) => [
+          parseInt(row.worker_id, 10),
+          _selfWorkLocationText(row.work_location_json),
+        ]),
+      );
+      for (const row of rows) {
+        if (!row.workLocation) row.workLocation = locations.get(row.workerId) || null;
+      }
+    }
+    res.json(rows);
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
+app.put('/self-attendance/day', async (req, res) => {
+  try {
+    const actor = await getSelfExecActor(req.body?.actorUserId);
+    const attendanceDate = _yyyyMmDd(req.body?.attendanceDate ?? req.body?.date);
+    if (!attendanceDate) {
+      return res.status(400).json({ error: 'attendanceDate required (YYYY-MM-DD)' });
+    }
+    if (!canWriteSelfAttendance(actor, req, attendanceDate)) {
+      return res.status(403).json({
+        error: 'forbidden',
+        message: 'المشرف العام يعدل اليوم الحالي واليوم السابق فقط، وبعد ذلك المسؤول الأساسي',
+      });
+    }
+    const recordsRaw = req.body?.records;
+    if (!Array.isArray(recordsRaw) || recordsRaw.length === 0) {
+      return res.status(400).json({ error: 'records array required' });
+    }
+    const seen = new Set();
+    const records = [];
+    for (const item of recordsRaw) {
+      const workerId = parseInt(String(item.workerId ?? item.worker_id ?? ''), 10);
+      if (!Number.isFinite(workerId) || workerId <= 0) {
+        return res.status(400).json({ error: 'workerId required' });
+      }
+      if (seen.has(workerId)) {
+        return res.status(400).json({ error: 'duplicate_worker', workerId });
+      }
+      seen.add(workerId);
+      const status = String(item.status || '').trim().toLowerCase();
+      if (!['present', 'absent', 'leave'].includes(status)) {
+        return res.status(400).json({ error: 'invalid_status', workerId });
+      }
+      const actualCheckin =
+        status === 'present'
+          ? _normalizeTimeHHMM(item.actualCheckin ?? item.actual_checkin)
+          : null;
+      const actualCheckout =
+        status === 'present'
+          ? _normalizeTimeHHMM(item.actualCheckout ?? item.actual_checkout)
+          : null;
+      if (status === 'present' && !actualCheckin) {
+        return res.status(400).json({
+          error: 'checkin_required',
+          message: 'وقت الحضور مطلوب للعامل الحاضر',
+          workerId,
+        });
+      }
+      if (
+        actualCheckin &&
+        actualCheckout &&
+        _timeToMinutes(actualCheckout) <= _timeToMinutes(actualCheckin)
+      ) {
+        return res.status(400).json({
+          error: 'checkout_after_checkin',
+          message: 'وقت الانصراف يجب أن يكون بعد وقت الحضور',
+          workerId,
+        });
+      }
+      const projectIdRaw = item.projectId ?? item.project_id;
+      let projectId =
+        projectIdRaw == null || projectIdRaw === '' || projectIdRaw === 0
+          ? null
+          : parseInt(String(projectIdRaw), 10);
+      if (projectId != null && (!Number.isFinite(projectId) || projectId <= 0)) {
+        projectId = null;
+      }
+      records.push({
+        workerId,
+        status,
+        projectId,
+        projectName: String(item.projectName ?? item.project_name ?? '').trim() || null,
+        workLocation: String(item.workLocation ?? item.work_location ?? '').trim() || null,
+        plannedCheckin: _normalizeTimeHHMM(item.plannedCheckin ?? item.planned_checkin),
+        actualCheckin,
+        actualCheckout,
+        notes: String(item.notes ?? '').trim() || null,
+      });
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      for (const record of records) {
+        const worker = await client.query(
+          'SELECT id, is_active FROM self_workers WHERE id = $1',
+          [record.workerId],
+        );
+        if (!worker.rows.length) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({
+            error: 'worker_not_found',
+            workerId: record.workerId,
+          });
+        }
+        const isActive =
+          worker.rows[0].is_active === true || worker.rows[0].is_active === 't';
+        if (!isActive) {
+          const existing = await client.query(
+            `SELECT id FROM self_attendance
+             WHERE worker_id = $1 AND attendance_date = $2::date`,
+            [record.workerId, attendanceDate],
+          );
+          if (!existing.rows.length) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({
+              error: 'worker_inactive',
+              workerId: record.workerId,
+            });
+          }
+        }
+        if (!record.plannedCheckin) {
+          const plan = await client.query(
+            `SELECT planned_checkin FROM self_plans
+             WHERE worker_id = $1 AND plan_date = $2::date
+             ORDER BY CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END, id DESC
+             LIMIT 1`,
+            [record.workerId, attendanceDate],
+          );
+          if (plan.rows.length && plan.rows[0].planned_checkin) {
+            record.plannedCheckin = String(plan.rows[0].planned_checkin).slice(0, 5);
+          }
+        }
+      }
+      const now = new Date().toISOString();
+      for (const record of records) {
+        await client.query(
+          `INSERT INTO self_attendance (
+             worker_id, attendance_date, status, project_id, project_name,
+             work_location, planned_checkin, actual_checkin, actual_checkout,
+             notes, created_at, updated_at
+           ) VALUES (
+             $1, $2::date, $3, $4, $5, $6, $7::time, $8::time, $9::time, $10, $11, $11
+           )
+           ON CONFLICT (worker_id, attendance_date) DO UPDATE SET
+             status = EXCLUDED.status,
+             project_id = EXCLUDED.project_id,
+             project_name = EXCLUDED.project_name,
+             work_location = EXCLUDED.work_location,
+             planned_checkin = EXCLUDED.planned_checkin,
+             actual_checkin = EXCLUDED.actual_checkin,
+             actual_checkout = EXCLUDED.actual_checkout,
+             notes = EXCLUDED.notes,
+             updated_at = EXCLUDED.updated_at`,
+          [
+            record.workerId,
+            attendanceDate,
+            record.status,
+            record.projectId,
+            record.projectName,
+            record.workLocation,
+            record.plannedCheckin,
+            record.actualCheckin,
+            record.actualCheckout,
+            record.notes,
+            now,
+          ],
+        );
+      }
+      await syncSelfAttendanceToPlanExecutions(client, attendanceDate, records);
+      await client.query('COMMIT');
+    } catch (e) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (_) {}
+      throw e;
+    } finally {
+      client.release();
+    }
+    res.json({ ok: true, attendanceDate, count: records.length });
+  } catch (e) {
+    res.status(500).json({ error: String(e.message) });
+  }
+});
+
 // ——— Self-execution plans (خطة عمل الغد/اليوم الذاتي) ———
 // لا تُدرج في تقارير المهندسين / التتبع الأسبوعي — جداول منفصلة بالكامل.
 
@@ -5424,7 +5914,9 @@ app.get('/self-plans/report', async (req, res) => {
              p.cancel_reason, p.created_by, p.created_at, p.updated_at,
              w.name AS worker_name, w.specialty AS worker_specialty,
              e.id AS exec_id, e.plan_id AS exec_plan_id,
-             e.actual_checkin, e.actual_checkout, e.executed_summary,
+             CASE WHEN a.id IS NOT NULL THEN a.actual_checkin ELSE e.actual_checkin END AS actual_checkin,
+             CASE WHEN a.id IS NOT NULL THEN a.actual_checkout ELSE e.actual_checkout END AS actual_checkout,
+             e.executed_summary,
              e.edited_plan_json, e.photos_json, e.notes AS exec_notes,
              e.confirmed_by, e.confirmed_at
       FROM self_plans p
@@ -5437,6 +5929,8 @@ app.get('/self-plans/report', async (req, res) => {
         ORDER BY id DESC
         LIMIT 1
       ) e ON true
+      LEFT JOIN self_attendance a
+        ON a.worker_id = p.worker_id AND a.attendance_date = p.plan_date
       WHERE ${where.join(' AND ')}
       ORDER BY p.plan_date ASC, p.id ASC
     `;
@@ -5869,6 +6363,13 @@ app.post('/self-plans/:id/confirm', async (req, res) => {
         );
         execRow = ins.rows[0];
       }
+      await upsertSelfAttendanceFromPlanExecution(
+        client,
+        plan,
+        editedPlan,
+        actualCheckin,
+        actualCheckout,
+      );
       await client.query('COMMIT');
       const full = await pool.query(
         `SELECT p.*, w.name AS worker_name, w.specialty AS worker_specialty
@@ -6043,6 +6544,13 @@ app.put('/self-plans/:id/execution', async (req, res) => {
         notes,
         exec.id,
       ],
+    );
+    await upsertSelfAttendanceFromPlanExecution(
+      pool,
+      plan,
+      editedPlan,
+      actualCheckin,
+      actualCheckout,
     );
     // تحديث حقول الخطة الظاهرة في edited فقط — لا نلمس صف self_plans الأصلي
     // (ما عدا إن طلب الأدمن تحديث worker/project على الـ edited_plan_json فقط)
