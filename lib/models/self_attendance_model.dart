@@ -95,6 +95,13 @@ class SelfAttendanceModel {
 
   String get statusLabel => selfAttendanceStatusLabel(status);
 
+  String get displayStatusLabel {
+    if (status == 'present' && actualCheckout == null) {
+      return 'حاضر — لم ينصرف بعد';
+    }
+    return statusLabel;
+  }
+
   String get totalHoursLabel => formatSelfAttendanceMinutes(totalMinutes);
 
   String get lateLabel {
