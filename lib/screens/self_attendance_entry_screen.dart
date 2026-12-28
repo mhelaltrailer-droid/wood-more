@@ -323,11 +323,21 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
     return card.record.projectName;
   }
 
-  String? _validate(_AttendanceSaveStage stage) {
+  String? _validate(
+    _AttendanceSaveStage stage, {
+    _AttendanceCardState? onlyCard,
+  }) {
     if (_cards.isEmpty) return 'لا يوجد عمال ذاتي نشطون';
-    for (final card in _cards) {
+    final selectedCards = onlyCard != null
+        ? [if (onlyCard.status != null) onlyCard]
+        : _cards.where((card) => card.status != null).toList();
+    if (selectedCards.isEmpty) {
+      return stage == _AttendanceSaveStage.attendance
+          ? 'سجّل حالة عامل واحد على الأقل'
+          : 'لا يوجد عمال حاضرون لتسجيل انصرافهم';
+    }
+    for (final card in selectedCards) {
       final name = card.record.workerName ?? 'العامل';
-      if (card.status == null) return 'اختر حالة $name';
       if (card.status == 'present') {
         final checkin = SelfPlanTimeUtils.normalize(card.checkin.text);
         if (checkin == null) return 'وقت حضور $name مطلوب بصيغة HH:mm';
@@ -356,7 +366,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
       }
     }
     if (stage == _AttendanceSaveStage.checkout) {
-      final present = _cards.where((card) => card.status == 'present');
+      final present = selectedCards.where((card) => card.status == 'present');
       if (present.isEmpty) return 'لا يوجد عمال حاضرون لتسجيل انصرافهم';
       if (present.every((card) => card.checkout.text.trim().isEmpty)) {
         return 'أدخل وقت انصراف عامل حاضر واحد على الأقل';
@@ -365,7 +375,10 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
     return null;
   }
 
-  Future<void> _save(_AttendanceSaveStage stage) async {
+  Future<void> _save(
+    _AttendanceSaveStage stage, {
+    _AttendanceCardState? onlyCard,
+  }) async {
     if (!_canEditSelectedDate) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -376,7 +389,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
       );
       return;
     }
-    final error = _validate(stage);
+    final error = _validate(stage, onlyCard: onlyCard);
     if (error != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(error), backgroundColor: Colors.red),
@@ -391,7 +404,9 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
         actorUserId: widget.currentUser.id,
         attendanceDate: selfPlanFormatYmd(_date),
         records: [
-          for (final card in _cards)
+          for (final card in onlyCard != null
+              ? [onlyCard]
+              : _cards.where((card) => card.status != null))
             {
               'workerId': card.record.workerId,
               'status': card.status,
@@ -417,9 +432,11 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            stage == _AttendanceSaveStage.attendance
-                ? 'تم حفظ الحضور، ويمكن تسجيل الانصراف لاحقًا'
-                : 'تم حفظ الانصراف',
+            onlyCard != null
+                ? 'تم حفظ ${onlyCard.record.workerName ?? 'العامل'}'
+                : stage == _AttendanceSaveStage.attendance
+                    ? 'تم حفظ الحضور، ويمكن تسجيل الانصراف لاحقًا'
+                    : 'تم حفظ الانصراف',
           ),
         ),
       );
@@ -576,6 +593,20 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
                 alignLabelWithHint: true,
               ),
             ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: enabled
+                  ? () => _save(
+                        card.status == 'present' &&
+                                card.checkout.text.trim().isNotEmpty
+                            ? _AttendanceSaveStage.checkout
+                            : _AttendanceSaveStage.attendance,
+                        onlyCard: card,
+                      )
+                  : null,
+              icon: const Icon(Icons.save_outlined),
+              label: const Text('حفظ'),
+            ),
           ],
         ),
       ),
@@ -659,7 +690,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
                     ),
                     const SizedBox(height: 10),
                     const Text(
-                      'الصبح احفظ الحضور من غير وقت انصراف، وآخر اليوم افتح نفس اليوم واحفظ الانصراف.',
+                      'تقدر تحفظ كل عامل لوحده من زرار الحفظ اللي في كارته، أو تسجل مجموعة وتحفظ كل الحضور مرة واحدة. اللي لسه ما اتسجلش يفضل لم يُسجَّل.',
                     ),
                     const SizedBox(height: 16),
                     if (_cards.isEmpty)
@@ -685,7 +716,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
                                         ),
                                       )
                                     : const Icon(Icons.login),
-                            label: const Text('حفظ الحضور'),
+                            label: const Text('حفظ كل الحضور'),
                             style: FilledButton.styleFrom(
                               backgroundColor: const Color(0xFF1B5E20),
                               padding:
@@ -709,7 +740,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
                                     ),
                                   )
                                 : const Icon(Icons.logout),
-                            label: const Text('حفظ الانصراف'),
+                            label: const Text('حفظ كل الانصراف'),
                             style: FilledButton.styleFrom(
                               backgroundColor: const Color(0xFF455A64),
                               padding:
