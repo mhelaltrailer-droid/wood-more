@@ -69,8 +69,9 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
   List<_AttendanceCardState> _cards = [];
   bool _loading = true;
   int? _savingWorkerId;
+  int? _deletingWorkerId;
 
-  bool get _saving => _savingWorkerId != null;
+  bool get _saving => _savingWorkerId != null || _deletingWorkerId != null;
   String? _error;
 
   bool get _isPrimaryAdmin => widget.currentUser.isPrimaryAdmin;
@@ -418,6 +419,62 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
     }
   }
 
+
+  Future<void> _delete(_AttendanceCardState card) async {
+    if (!_isPrimaryAdmin || card.record.id == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف سجل الحضور'),
+        content: Text(
+          'حذف حضور وانصراف ${card.record.workerName ?? 'العامل'} '
+          'في ${selfPlanFormatYmd(_date)}؟',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final db = getStorage();
+    if (db is! ApiStorageService) return;
+    setState(() => _deletingWorkerId = card.record.workerId);
+    try {
+      await db.deleteSelfAttendance(
+        actorUserId: widget.currentUser.id,
+        workerId: card.record.workerId,
+        attendanceDate: selfPlanFormatYmd(_date),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'تم حذف سجل ${card.record.workerName ?? 'العامل'}',
+          ),
+        ),
+      );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تعذر الحذف: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _deletingWorkerId = null);
+    }
+  }
+
   Widget _buildCard(_AttendanceCardState card) {
     final record = card.record;
     final enabled = _canEditSelectedDate && !_saving;
@@ -585,6 +642,25 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
             ),
+            if (_isPrimaryAdmin && record.id != null) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _saving ? null : () => _delete(card),
+                icon: _deletingWorkerId == record.workerId
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.delete_outline),
+                label: const Text('حذف السجل'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.red,
+                  side: const BorderSide(color: Colors.red),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                ),
+              ),
+            ],
           ],
         ),
       ),

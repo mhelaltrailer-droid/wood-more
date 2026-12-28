@@ -1735,6 +1735,26 @@ class ApiStorageService {
     }
   }
 
+  Future<void> deleteSelfAttendance({
+    required int actorUserId,
+    required int workerId,
+    required String attendanceDate,
+  }) async {
+    final uri = Uri.parse(_path('self-attendance'));
+    final r = await http.delete(
+      uri,
+      body: jsonEncode({
+        'actorUserId': actorUserId,
+        'workerId': workerId,
+        'attendanceDate': attendanceDate,
+      }),
+      headers: _reqHeaders({'Content-Type': 'application/json'}),
+    );
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'self-attendance');
+    }
+  }
+
   Future<List<SupervisorModel>> getSupervisors() async {
     final list = await _getList('supervisors');
     return list
