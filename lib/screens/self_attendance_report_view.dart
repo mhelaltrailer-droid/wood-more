@@ -155,6 +155,44 @@ class _SelfAttendanceReportViewState extends State<SelfAttendanceReportView> {
       )
       .length;
 
+  ({int background, int foreground, int border}) _statusColors(
+    SelfAttendanceModel row,
+  ) {
+    if (row.status == 'present' && row.actualCheckout == null) {
+      return (
+        background: 0xFFEEF7CC,
+        foreground: 0xFF3F6212,
+        border: 0xFF84CC16,
+      );
+    }
+    switch (row.status) {
+      case 'present':
+        return (
+          background: 0xFFDFF3E4,
+          foreground: 0xFF14532D,
+          border: 0xFF2E7D32,
+        );
+      case 'absent':
+        return (
+          background: 0xFFFDE3E3,
+          foreground: 0xFF8B1E1E,
+          border: 0xFFC62828,
+        );
+      case 'leave':
+        return (
+          background: 0xFFE3ECFD,
+          foreground: 0xFF1E3A8A,
+          border: 0xFF2563EB,
+        );
+      default:
+        return (
+          background: 0xFFF1F5F9,
+          foreground: 0xFF334155,
+          border: 0xFF64748B,
+        );
+    }
+  }
+
   Future<void> _exportPdf() async {
     if (_rows.isEmpty) return;
     final fontBase = await PdfGoogleFonts.tajawalRegular();
@@ -186,6 +224,34 @@ class _SelfAttendanceReportViewState extends State<SelfAttendanceReportView> {
             style: const pw.TextStyle(fontSize: 7.5),
           ),
         );
+
+    pw.Widget statusCell(SelfAttendanceModel row) {
+      final colors = _statusColors(row);
+      return pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: pw.Container(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          decoration: pw.BoxDecoration(
+            color: PdfColor.fromInt(colors.background),
+            border: pw.Border.all(
+              color: PdfColor.fromInt(colors.border),
+              width: 0.8,
+            ),
+            borderRadius: pw.BorderRadius.circular(999),
+          ),
+          child: pw.Text(
+            row.displayStatusLabel,
+            textDirection: pw.TextDirection.rtl,
+            textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(
+              fontSize: 7.5,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColor.fromInt(colors.foreground),
+            ),
+          ),
+        ),
+      );
+    }
 
     final doc = pw.Document(theme: theme);
     doc.addPage(
@@ -248,7 +314,7 @@ class _SelfAttendanceReportViewState extends State<SelfAttendanceReportView> {
                     cell(row.workerSpecialty),
                     cell(row.projectName),
                     cell(row.workLocation),
-                    cell(row.displayStatusLabel),
+                    statusCell(row),
                     cell(row.actualCheckin),
                     cell(row.actualCheckout),
                     cell(row.totalHoursLabel),
@@ -304,6 +370,30 @@ class _SelfAttendanceReportViewState extends State<SelfAttendanceReportView> {
     return SizedBox(
       width: width,
       child: Text(display, softWrap: true),
+    );
+  }
+
+  Widget _statusBadge(SelfAttendanceModel row) {
+    final colors = _statusColors(row);
+    return SizedBox(
+      width: 150,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: Color(colors.background),
+          border: Border.all(color: Color(colors.border)),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          row.displayStatusLabel,
+          textAlign: TextAlign.center,
+          softWrap: true,
+          style: TextStyle(
+            color: Color(colors.foreground),
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
     );
   }
 
@@ -369,7 +459,7 @@ class _SelfAttendanceReportViewState extends State<SelfAttendanceReportView> {
                       DataCell(_tableCell(row.workerSpecialty, width: 72)),
                       DataCell(_tableCell(row.projectName, width: 130)),
                       DataCell(_tableCell(row.workLocation, width: 150)),
-                      DataCell(_tableCell(row.displayStatusLabel, width: 80)),
+                      DataCell(_statusBadge(row)),
                       DataCell(_tableCell(row.actualCheckin, width: 80)),
                       DataCell(_tableCell(row.actualCheckout, width: 80)),
                       DataCell(_tableCell(row.totalHoursLabel, width: 80)),
