@@ -74,6 +74,7 @@ class SelfPlanLocationPicker extends StatefulWidget {
   final List<ProjectLocationModel> locations;
   final SelfPlanLocationValue value;
   final bool enabled;
+  final bool allowManualToggle;
   final ValueChanged<SelfPlanLocationValue> onChanged;
 
   const SelfPlanLocationPicker({
@@ -82,6 +83,7 @@ class SelfPlanLocationPicker extends StatefulWidget {
     required this.value,
     required this.onChanged,
     this.enabled = true,
+    this.allowManualToggle = true,
   });
 
   @override
@@ -214,8 +216,9 @@ class _SelfPlanLocationPickerState extends State<SelfPlanLocationPicker> {
           'مكان العمل',
           style: Theme.of(context).textTheme.titleSmall,
         ),
-        const SizedBox(height: 8),
-        SegmentedButton<String>(
+        if (widget.allowManualToggle) ...[
+          const SizedBox(height: 8),
+          SegmentedButton<String>(
           segments: const [
             ButtonSegment(value: 'structure', label: Text('هيكل المواقع')),
             ButtonSegment(value: 'manual', label: Text('يدوي')),
@@ -236,7 +239,8 @@ class _SelfPlanLocationPickerState extends State<SelfPlanLocationPicker> {
                     _emitStructure(const []);
                   }
                 },
-        ),
+          ),
+        ],
         const SizedBox(height: 12),
         if (isManual)
           TextField(

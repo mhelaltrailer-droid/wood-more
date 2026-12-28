@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models/project_location_model.dart';
 import '../models/project_model.dart';
 import '../models/self_attendance_model.dart';
 import '../models/self_plan_model.dart';
@@ -7,22 +8,30 @@ import '../models/user_model.dart';
 import '../services/api_storage_service.dart';
 import '../services/storage_service.dart';
 import '../utils/self_plan_dates.dart';
+import '../widgets/self_plan_location_picker.dart';
 import '../widgets/self_plan_time_field.dart';
+
+enum _AttendanceSaveStage { attendance, checkout }
 
 class _AttendanceCardState {
   final SelfAttendanceModel record;
   String? status;
   int? projectId;
   final otherProjectName = TextEditingController();
-  final workLocation = TextEditingController();
+  SelfPlanLocationValue location;
+  List<ProjectLocationModel> locations = [];
+  bool loadingLocations = false;
   final checkin = TextEditingController();
   final checkout = TextEditingController();
   final notes = TextEditingController();
 
   _AttendanceCardState(this.record)
       : status = record.status,
-        projectId = record.projectId {
-    workLocation.text = record.workLocation ?? '';
+        projectId = record.projectId,
+        location = SelfPlanLocationValue(
+          mode: 'manual',
+          manualText: record.workLocation ?? '',
+        ) {
     checkin.text = record.actualCheckin ?? record.plannedCheckin ?? '';
     checkout.text = record.actualCheckout ?? '';
     notes.text = record.notes ?? '';
@@ -35,7 +44,6 @@ class _AttendanceCardState {
 
   void dispose() {
     otherProjectName.dispose();
-    workLocation.dispose();
     checkin.dispose();
     checkout.dispose();
     notes.dispose();
@@ -60,7 +68,9 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
   List<ProjectModel> _projects = [];
   List<_AttendanceCardState> _cards = [];
   bool _loading = true;
-  bool _saving = false;
+  _AttendanceSaveStage? _savingStage;
+
+  bool get _saving => _savingStage != null;
   String? _error;
 
   bool get _isPrimaryAdmin => widget.currentUser.isPrimaryAdmin;
@@ -112,11 +122,25 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
       for (final card in _cards) {
         card.dispose();
       }
+      final cards = records.map(_AttendanceCardState.new).toList();
+      for (final card in cards) {
+        if (card.projectId != null &&
+            card.projectId != 0 &&
+            !projects.any((project) => project.id == card.projectId)) {
+          card.otherProjectName.text = card.record.projectName ?? '';
+          card.projectId = card.otherProjectName.text.trim().isEmpty ? null : 0;
+        }
+      }
       setState(() {
         _projects = projects;
-        _cards = records.map(_AttendanceCardState.new).toList();
+        _cards = cards;
         _loading = false;
       });
+      await Future.wait([
+        for (final card in cards)
+          if (card.projectId != null && card.projectId! > 0)
+            _loadCardLocations(card, preserveSavedLocation: true),
+      ]);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -124,6 +148,119 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
         _error = 'تعذر تحميل حضور الذاتي: $e';
       });
     }
+  }
+
+
+  SelfPlanLocationValue? _locationFromSavedText(
+    _AttendanceCardState card,
+    List<ProjectLocationModel> locations,
+  ) {
+    final saved = (card.record.workLocation ?? '').trim();
+    if (saved.isEmpty) return null;
+    final names = saved
+        .split('›')
+        .map((name) => name.trim())
+        .where((name) => name.isNotEmpty)
+        .toList();
+    if (names.isEmpty) return null;
+
+    int? parentId;
+    final path = <int>[];
+    for (final name in names) {
+      ProjectLocationModel? match;
+      for (final location in locations) {
+        if (location.parentId == parentId && location.name.trim() == name) {
+          match = location;
+          break;
+        }
+      }
+      if (match == null) return null;
+      path.add(match.id);
+      parentId = match.id;
+    }
+    return SelfPlanLocationValue(
+      mode: 'structure',
+      locationPath: path,
+      locationId: path.last,
+      locationNames: names,
+    );
+  }
+
+  Future<void> _loadCardLocations(
+    _AttendanceCardState card, {
+    bool preserveSavedLocation = false,
+  }) async {
+    final projectId = card.projectId;
+    if (projectId == null || projectId <= 0) {
+      if (!mounted) return;
+      setState(() {
+        card.locations = [];
+        card.loadingLocations = false;
+        if (!preserveSavedLocation) {
+          card.location = const SelfPlanLocationValue(
+            mode: 'manual',
+            manualText: '',
+          );
+        }
+      });
+      return;
+    }
+
+    if (mounted) {
+      setState(() => card.loadingLocations = true);
+    }
+    try {
+      final locations = await getStorage().getProjectLocations(projectId);
+      if (!mounted || card.projectId != projectId) return;
+      setState(() {
+        card.locations = locations;
+        card.loadingLocations = false;
+        if (locations.isNotEmpty) {
+          card.location =
+              (preserveSavedLocation
+                      ? _locationFromSavedText(card, locations)
+                      : null) ??
+                  const SelfPlanLocationValue(mode: 'structure');
+        } else if (!preserveSavedLocation) {
+          card.location = const SelfPlanLocationValue(
+            mode: 'manual',
+            manualText: '',
+          );
+        } else {
+          card.location = SelfPlanLocationValue(
+            mode: 'manual',
+            manualText: card.record.workLocation ?? '',
+          );
+        }
+      });
+    } catch (_) {
+      if (!mounted || card.projectId != projectId) return;
+      setState(() {
+        card.locations = [];
+        card.loadingLocations = false;
+        card.location = SelfPlanLocationValue(
+          mode: 'manual',
+          manualText: preserveSavedLocation
+              ? (card.record.workLocation ?? '')
+              : '',
+        );
+      });
+    }
+  }
+
+  Future<void> _onProjectChanged(
+    _AttendanceCardState card,
+    int? projectId,
+  ) async {
+    setState(() {
+      card.projectId = projectId;
+      card.locations = [];
+      card.location = const SelfPlanLocationValue(
+        mode: 'manual',
+        manualText: '',
+      );
+    });
+    await _loadCardLocations(card);
   }
 
   Future<void> _pickDate() async {
@@ -186,7 +323,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
     return card.record.projectName;
   }
 
-  String? _validate() {
+  String? _validate(_AttendanceSaveStage stage) {
     if (_cards.isEmpty) return 'لا يوجد عمال ذاتي نشطون';
     for (final card in _cards) {
       final name = card.record.workerName ?? 'العامل';
@@ -203,15 +340,32 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
             return 'وقت انصراف $name يجب أن يكون بعد وقت الحضور';
           }
         }
+        if (card.projectId == null) return 'اختر مشروع $name';
         if (card.projectId == 0 && card.otherProjectName.text.trim().isEmpty) {
           return 'أدخل اسم مشروع $name';
         }
+        if (card.loadingLocations) {
+          return 'انتظر تحميل هيكلة مشروع $name';
+        }
+        final workplace = card.location.displayLabel.trim();
+        if (workplace.isEmpty || workplace == '—') {
+          return card.locations.isNotEmpty
+              ? 'اختر مكان عمل $name من هيكلة المشروع'
+              : 'أدخل مكان عمل $name';
+        }
+      }
+    }
+    if (stage == _AttendanceSaveStage.checkout) {
+      final present = _cards.where((card) => card.status == 'present');
+      if (present.isEmpty) return 'لا يوجد عمال حاضرون لتسجيل انصرافهم';
+      if (present.every((card) => card.checkout.text.trim().isEmpty)) {
+        return 'أدخل وقت انصراف عامل حاضر واحد على الأقل';
       }
     }
     return null;
   }
 
-  Future<void> _save() async {
+  Future<void> _save(_AttendanceSaveStage stage) async {
     if (!_canEditSelectedDate) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -222,7 +376,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
       );
       return;
     }
-    final error = _validate();
+    final error = _validate(stage);
     if (error != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(error), backgroundColor: Colors.red),
@@ -231,7 +385,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
     }
     final db = getStorage();
     if (db is! ApiStorageService) return;
-    setState(() => _saving = true);
+    setState(() => _savingStage = stage);
     try {
       await db.saveSelfAttendanceDay(
         actorUserId: widget.currentUser.id,
@@ -243,9 +397,9 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
               'status': card.status,
               'projectId': card.projectId == 0 ? null : card.projectId,
               'projectName': _projectNameFor(card),
-              'workLocation': card.workLocation.text.trim().isEmpty
+              'workLocation': card.location.displayLabel.trim() == '—'
                   ? null
-                  : card.workLocation.text.trim(),
+                  : card.location.displayLabel.trim(),
               'plannedCheckin': card.record.plannedCheckin,
               'actualCheckin': card.status == 'present'
                   ? SelfPlanTimeUtils.normalize(card.checkin.text)
@@ -261,7 +415,13 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم حفظ حضور وانصراف الذاتي')),
+        SnackBar(
+          content: Text(
+            stage == _AttendanceSaveStage.attendance
+                ? 'تم حفظ الحضور، ويمكن تسجيل الانصراف لاحقًا'
+                : 'تم حفظ الانصراف',
+          ),
+        ),
       );
       await _load();
     } catch (e) {
@@ -273,7 +433,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
         ),
       );
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) setState(() => _savingStage = null);
     }
   }
 
@@ -326,19 +486,16 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
                   : null,
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<int?>(
+            DropdownButtonFormField<int>(
               value: card.projectId,
               isExpanded: true,
+              hint: const Text('اختر مشروع'),
               decoration: const InputDecoration(
                 labelText: 'المشروع',
                 border: OutlineInputBorder(),
                 isDense: true,
               ),
               items: [
-                const DropdownMenuItem<int?>(
-                  value: null,
-                  child: Text('— بدون مشروع —'),
-                ),
                 ..._projectItems.map(
                   (project) => DropdownMenuItem<int?>(
                     value: project.id,
@@ -350,7 +507,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
                 ),
               ],
               onChanged: enabled
-                  ? (value) => setState(() => card.projectId = value)
+                  ? (value) => _onProjectChanged(card, value)
                   : null,
             ),
             if (card.projectId == 0) ...[
@@ -366,15 +523,28 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
               ),
             ],
             const SizedBox(height: 12),
-            TextFormField(
-              controller: card.workLocation,
-              enabled: enabled,
-              decoration: const InputDecoration(
-                labelText: 'مكان العمل',
-                border: OutlineInputBorder(),
-                isDense: true,
+            if (card.projectId == null)
+              const InputDecorator(
+                decoration: InputDecoration(
+                  labelText: 'مكان العمل',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                child: Text('اختر مشروع أولًا'),
+              )
+            else if (card.loadingLocations)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else
+              SelfPlanLocationPicker(
+                locations: card.locations,
+                value: card.location,
+                enabled: enabled,
+                allowManualToggle: false,
+                onChanged: (value) => setState(() => card.location = value),
               ),
-            ),
             const SizedBox(height: 12),
             Row(
               children: [
@@ -487,29 +657,67 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'الصبح احفظ الحضور من غير وقت انصراف، وآخر اليوم افتح نفس اليوم واحفظ الانصراف.',
+                    ),
                     const SizedBox(height: 16),
                     if (_cards.isEmpty)
                       const Center(child: Text('لا يوجد عمال ذاتي نشطون'))
                     else
                       ..._cards.map(_buildCard),
                     const SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: _canEditSelectedDate && !_saving ? _save : null,
-                      icon: _saving
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.save),
-                      label: Text(_saving ? 'جاري الحفظ...' : 'حفظ اليوم كله'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF1B5E20),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: _canEditSelectedDate && !_saving
+                                ? () => _save(_AttendanceSaveStage.attendance)
+                                : null,
+                            icon:
+                                _savingStage == _AttendanceSaveStage.attendance
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Icon(Icons.login),
+                            label: const Text('حفظ الحضور'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF1B5E20),
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 14),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: _canEditSelectedDate && !_saving
+                                ? () => _save(_AttendanceSaveStage.checkout)
+                                : null,
+                            icon: _savingStage == _AttendanceSaveStage.checkout
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.logout),
+                            label: const Text('حفظ الانصراف'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF455A64),
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 14),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

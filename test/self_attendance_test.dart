@@ -1,6 +1,9 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wood_and_more_app/models/self_attendance_model.dart';
+import 'package:wood_and_more_app/models/project_location_model.dart';
 import 'package:wood_and_more_app/services/icon_visibility_service.dart';
+import 'package:wood_and_more_app/widgets/self_plan_location_picker.dart';
 
 void main() {
   group('SelfAttendanceModel', () {
@@ -27,6 +30,18 @@ void main() {
       expect(row.lateLabel, '20 دقيقة');
     });
 
+    test('present without checkout is shown as not checked out yet', () {
+      final row = SelfAttendanceModel.fromMap({
+        'workerId': 5,
+        'attendanceDate': '2026-12-28',
+        'status': 'present',
+        'actualCheckin': '08:00',
+      });
+
+      expect(row.displayStatusLabel, 'حاضر — لم ينصرف بعد');
+      expect(row.totalHoursLabel, '—');
+    });
+
     test('unrecorded worker has no status or hours', () {
       final row = SelfAttendanceModel.fromMap({
         'workerId': 4,
@@ -37,6 +52,55 @@ void main() {
       expect(row.statusLabel, 'لم يُسجَّل');
       expect(row.totalHoursLabel, '—');
       expect(row.lateLabel, '—');
+    });
+  });
+
+  group('attendance workplace picker', () {
+    testWidgets('project structure hides manual toggle', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SelfPlanLocationPicker(
+              locations: const [
+                ProjectLocationModel(
+                  id: 1,
+                  projectId: 2,
+                  name: 'Zone A',
+                  type: 'folder',
+                ),
+              ],
+              value: const SelfPlanLocationValue(mode: 'structure'),
+              allowManualToggle: false,
+              onChanged: (_) {},
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(SegmentedButton<String>), findsNothing);
+      expect(find.text('موقع المشروع (المستوى 1)'), findsOneWidget);
+    });
+
+    testWidgets('project without structure uses manual workplace',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SelfPlanLocationPicker(
+              locations: const [],
+              value: const SelfPlanLocationValue(
+                mode: 'manual',
+                manualText: '',
+              ),
+              allowManualToggle: false,
+              onChanged: (_) {},
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(SegmentedButton<String>), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
     });
   });
 

@@ -5693,12 +5693,30 @@ app.put('/self-attendance/day', async (req, res) => {
       if (projectId != null && (!Number.isFinite(projectId) || projectId <= 0)) {
         projectId = null;
       }
+      const projectName =
+        String(item.projectName ?? item.project_name ?? '').trim() || null;
+      const workLocation =
+        String(item.workLocation ?? item.work_location ?? '').trim() || null;
+      if (status === 'present' && !projectName) {
+        return res.status(400).json({
+          error: 'project_required',
+          message: 'اختر مشروع العامل الحاضر',
+          workerId,
+        });
+      }
+      if (status === 'present' && !workLocation) {
+        return res.status(400).json({
+          error: 'work_location_required',
+          message: 'مكان عمل العامل الحاضر مطلوب',
+          workerId,
+        });
+      }
       records.push({
         workerId,
         status,
         projectId,
-        projectName: String(item.projectName ?? item.project_name ?? '').trim() || null,
-        workLocation: String(item.workLocation ?? item.work_location ?? '').trim() || null,
+        projectName,
+        workLocation,
         plannedCheckin: _normalizeTimeHHMM(item.plannedCheckin ?? item.planned_checkin),
         actualCheckin,
         actualCheckout,
