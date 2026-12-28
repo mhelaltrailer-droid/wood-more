@@ -37,6 +37,7 @@ class _SelfAttendanceReportViewState extends State<SelfAttendanceReportView> {
   String _statusFilter = 'all';
   List<SelfAttendanceModel> _rows = [];
   bool _loading = false;
+  int? _deletingRecordId;
   bool _hasSearched = false;
 
   @override
@@ -146,6 +147,62 @@ class _SelfAttendanceReportViewState extends State<SelfAttendanceReportView> {
     }
   }
 
+
+  bool get _canDelete => widget.currentUser.isPrimaryAppAdmin;
+
+  Future<void> _deleteRow(SelfAttendanceModel row) async {
+    if (!_canDelete || row.id == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف سجل الحضور'),
+        content: Text(
+          'حذف حضور وانصراف ${row.workerName ?? 'العامل'} '
+          'في ${row.attendanceDate.replaceAll('-', '/')}؟',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final db = getStorage();
+    if (db is! ApiStorageService) return;
+    setState(() => _deletingRecordId = row.id);
+    try {
+      await db.deleteSelfAttendance(
+        actorUserId: widget.currentUser.id,
+        workerId: row.workerId,
+        attendanceDate: row.attendanceDate,
+      );
+      if (!mounted) return;
+      setState(() => _rows.removeWhere((item) => item.id == row.id));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تم حذف سجل ${row.workerName ?? 'العامل'}'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تعذر الحذف: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _deletingRecordId = null);
+    }
+  }
+
   int _countStatus(String status) =>
       _rows.where((row) => row.status == status).length;
 
@@ -237,7 +294,7 @@ class _SelfAttendanceReportViewState extends State<SelfAttendanceReportView> {
               color: PdfColor.fromInt(colors.border),
               width: 0.8,
             ),
-            borderRadius: pw.BorderRadius.circular(999),
+            borderRadius: pw.BorderRadius.circular(4),
           ),
           child: pw.Text(
             row.displayStatusLabel,
@@ -444,6 +501,7 @@ class _SelfAttendanceReportViewState extends State<SelfAttendanceReportView> {
               header('الساعات'),
               header('التأخير'),
               header('ملاحظات'),
+              if (_canDelete) header('إجراء'),
             ],
             rows: _rows
                 .map(
@@ -465,6 +523,27 @@ class _SelfAttendanceReportViewState extends State<SelfAttendanceReportView> {
                       DataCell(_tableCell(row.totalHoursLabel, width: 80)),
                       DataCell(_tableCell(row.lateLabel, width: 90)),
                       DataCell(_tableCell(row.notes, width: 180)),
+                      if (_canDelete)
+                        DataCell(
+                          IconButton(
+                            tooltip: 'حذف السجل',
+                            onPressed: _deletingRecordId == row.id
+                                ? null
+                                : () => _deleteRow(row),
+                            icon: _deletingRecordId == row.id
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.delete_outline,
+                                    color: Colors.red,
+                                  ),
+                          ),
+                        ),
                     ],
                   ),
                 )
