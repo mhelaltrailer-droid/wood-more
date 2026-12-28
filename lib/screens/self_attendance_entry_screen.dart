@@ -74,7 +74,7 @@ class _SelfAttendanceEntryScreenState extends State<SelfAttendanceEntryScreen> {
   bool get _saving => _savingWorkerId != null || _deletingWorkerId != null;
   String? _error;
 
-  bool get _isPrimaryAdmin => widget.currentUser.isPrimaryAdmin;
+  bool get _isPrimaryAdmin => widget.currentUser.isPrimaryAppAdmin;
   bool get _isSupervisor => widget.currentUser.isGeneralSupervisor;
 
   bool get _canEditSelectedDate {
