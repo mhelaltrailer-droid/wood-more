@@ -58,11 +58,14 @@ import 'view_as_role_session.dart';
 /// Storage implementation that uses the REST API (PostgreSQL backend).
 class ApiStorageService {
   final String baseUrl;
+  final List<String> fallbackBaseUrls;
   static const Duration _hotCounterCacheTtl = Duration(seconds: 20);
   final Map<String, ({DateTime at, int value})> _intCache = {};
   final Map<String, ({DateTime at, AppReleaseInfoModel value})> _appReleaseCache = {};
 
-  ApiStorageService(this.baseUrl);
+  ApiStorageService(this.baseUrl, {this.fallbackBaseUrls = const []}) {
+    http.configureApiEndpoints([baseUrl, ...fallbackBaseUrls]);
+  }
 
   String _path(String segment) =>
       baseUrl.endsWith('/') ? '$baseUrl$segment' : '$baseUrl/$segment';

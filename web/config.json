@@ -1,3 +1,7 @@
 {
-  "apiBaseUrl": "https://wood-more-1qtv.onrender.com/"
+  "apiBaseUrl": "https://wood-more.woodmore.workers.dev/api/",
+  "apiBaseUrls": [
+    "https://wood-more.woodmore.workers.dev/api/",
+    "https://wood-more-1qtv.onrender.com/"
+  ]
 }
