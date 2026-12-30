@@ -7,11 +7,12 @@ import 'package:http/http.dart' as http;
 import 'package:wood_and_more_app/models/user_model.dart';
 import 'package:wood_and_more_app/services/api_storage_service.dart';
 
-const _productionApiBase = 'https://wood-more-1qtv.onrender.com/';
+const _productionApiBase = 'https://wood-more.woodmore.workers.dev/api/';
+const _fallbackApiBase = 'https://wood-more-1qtv.onrender.com/';
 
 void main() {
   group('Web API config (deploy)', () {
-    test('web/config.json uses production API, not localhost', () {
+    test('web/config.json uses Cloudflare first with Render fallback', () {
       final file = File('web/config.json');
       expect(file.existsSync(), isTrue, reason: 'web/config.json must exist');
       final json =
@@ -20,23 +21,22 @@ void main() {
       expect(url, isNotEmpty);
       expect(url.toLowerCase(), isNot(contains('localhost')));
       expect(
-        Uri.parse(url).host,
-        'wood-more-1qtv.onrender.com',
-        reason: 'Web app must call the Render API host',
+        url,
+        _productionApiBase,
+        reason: 'Web app must try the Cloudflare front door first',
       );
+      expect(json['apiBaseUrls'], [_productionApiBase, _fallbackApiBase]);
     });
 
-    test('assets/config.json matches web API host', () {
+    test('assets/config.json matches web API doors', () {
       final web =
           jsonDecode(File('web/config.json').readAsStringSync())
               as Map<String, dynamic>;
       final assets =
           jsonDecode(File('assets/config.json').readAsStringSync())
               as Map<String, dynamic>;
-      final webHost = Uri.parse((web['apiBaseUrl'] as String).trim()).host;
-      final assetsHost =
-          Uri.parse((assets['apiBaseUrl'] as String).trim()).host;
-      expect(webHost, assetsHost);
+      expect(assets['apiBaseUrl'], web['apiBaseUrl']);
+      expect(assets['apiBaseUrls'], web['apiBaseUrls']);
     });
   });
 
