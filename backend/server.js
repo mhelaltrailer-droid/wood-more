@@ -67,6 +67,10 @@ const {
   createAuthMiddleware,
 } = require('./auth_tokens');
 const {
+  normalizeSystemLockConfig,
+  isUserLocked: isUserSystemLocked,
+} = require('./system_lock');
+const {
   ensurePrimaryAdminLock,
   enableBypassInTransaction,
   withPrimarySelfChange,
@@ -1939,65 +1943,69 @@ function isMissingRelationError(e) {
   return e && (e.code === '42P01' || String(e.message || '').includes('does not exist'));
 }
 
-async function readSystemLocked() {
+async function readSystemLockConfig() {
   try {
-    const lockR = await pool.query(
-      `SELECT value FROM app_settings WHERE key = 'system_locked' LIMIT 1`
+    const r = await pool.query(
+      `SELECT key, value FROM app_settings WHERE key IN ('system_locked', 'system_lock_config')`,
     );
-    return lockR.rows.length > 0 && String(lockR.rows[0].value || '0').trim() === '1';
+    const values = Object.fromEntries(r.rows.map((row) => [row.key, row.value]));
+    const legacyLocked = String(values.system_locked || '0').trim() === '1';
+    return normalizeSystemLockConfig(values.system_lock_config, legacyLocked);
   } catch (e) {
     if (isMissingRelationError(e)) {
       await ensureSystemLockTable();
-      return false;
+      return normalizeSystemLockConfig(null, false);
     }
-    console.warn('readSystemLocked:', e.message);
-    return false;
+    console.warn('readSystemLockConfig:', e.message);
+    return normalizeSystemLockConfig(null, false);
   }
 }
 
-/** هل الطلب من المسؤول الأساسي المسموح له بالعمل أثناء System Lock؟ */
-async function isSystemLockBypassRequest(req) {
-  if (req.authUser) return req.authUser.emailNorm === PRIMARY_APP_ADMIN_EMAIL;
-  const emails = [
-    req.body?.requesterEmail,
-    req.query?.requesterEmail,
-    req.body?.email,
-  ]
-    .map((e) => String(e || '').trim().toLowerCase())
-    .filter(Boolean);
-  if (emails.includes(PRIMARY_APP_ADMIN_EMAIL)) return true;
-
-  const uidRaw =
-    req.body?.userId ?? req.query?.userId ?? req.headers['x-requester-user-id'];
-  const uid = parseInt(String(uidRaw || ''), 10);
-  if (!Number.isInteger(uid) || uid <= 0) return false;
-  try {
-    const r = await pool.query('SELECT email FROM users WHERE id = $1 LIMIT 1', [uid]);
-    return (
-      r.rows.length > 0 &&
-      String(r.rows[0].email || '').trim().toLowerCase() === PRIMARY_APP_ADMIN_EMAIL
-    );
-  } catch (_) {
-    return false;
-  }
+async function saveSystemLockConfig(config) {
+  const normalized = normalizeSystemLockConfig(config, false);
+  await ensureSystemLockTable();
+  await pool.query(
+    `INSERT INTO app_settings (key, value) VALUES ('system_lock_config', $1)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [JSON.stringify(normalized)],
+  );
+  // Legacy flag mirrors only the old all-users lock. Selective locks are
+  // evaluated per authenticated user by GET /system-lock.
+  await pool.query(
+    `INSERT INTO app_settings (key, value) VALUES ('system_locked', $1)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [normalized.enabled && normalized.lockAll ? '1' : '0'],
+  );
+  return normalized;
 }
 
-// أثناء الصيانة: امنع أي كتابة (حضور/انصراف/تقارير...) حتى لو الجلسة ما زالت مفتوحة على الجهاز.
+function isPrimaryAuthUser(req) {
+  return !!req.authUser && req.authUser.emailNorm === PRIMARY_APP_ADMIN_EMAIL;
+}
+
+function canManageSystemLock(req) {
+  return isPrimaryAuthUser(req) && primaryAdminPowersActive(req.authUser.email, req);
+}
+
+const SYSTEM_LOCK_MESSAGE = 'النظام في وضع الصيانة حاليًا. حاول مرة أخرى لاحقًا.';
+
+// أثناء الصيانة: امنع الكتابة للمستخدمين المقفول عليهم حتى لو الجلسة مفتوحة.
+// الهوية من التوكن فقط؛ لا نثق بـ requesterEmail/userId المرسلة من العميل.
 app.use(async (req, res, next) => {
   const method = String(req.method || '').toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return next();
   const p = String(req.path || '');
   if (p === '/healthz' || p === '/') return next();
-  // login و system-lock لهما فحص خاص داخل الـ handlers
-  if (p === '/auth/login' || p === '/system-lock') return next();
+  if (p === '/auth/login' || p === '/auth/logout' || p === '/auth/forgot-password' ||
+      p === '/system-lock' || p === '/system-lock/config') return next();
   try {
-    const locked = await readSystemLocked();
+    const config = await readSystemLockConfig();
+    if (!config.enabled || isPrimaryAuthUser(req)) return next();
+    const locked = req.authUser
+      ? isUserSystemLocked(config, req.authUser, PRIMARY_APP_ADMIN_EMAIL)
+      : config.lockAll;
     if (!locked) return next();
-    if (await isSystemLockBypassRequest(req)) return next();
-    return res.status(423).json({
-      error: 'system_locked',
-      message: 'System Locked for maintainance please try again later',
-    });
+    return res.status(423).json({ error: 'system_locked', message: SYSTEM_LOCK_MESSAGE });
   } catch (e) {
     console.warn('systemLockGuard:', e && e.message ? e.message : e);
     return next();
@@ -3001,24 +3009,17 @@ app.post('/auth/login', async (req, res) => {
     const emailNorm = (email || '').trim().toLowerCase();
     const pwd = (password || '').trim();
     if (!emailNorm || !pwd) return res.status(400).json({ error: 'email and password required' });
-    const lockEmailBypass = PRIMARY_APP_ADMIN_EMAIL;
-    const isLocked = await readSystemLocked();
     const row = await findUserForLogin(emailNorm);
-    if (isLocked) {
-      const loginEmail = String(row?.email || emailNorm).trim().toLowerCase();
-      if (loginEmail !== lockEmailBypass) {
-        return res.status(423).json({
-          error: 'system_locked',
-          message: 'System Locked for maintainance please try again later',
-        });
-      }
-    }
     if (!row) {
       await burnPasswordCheck(pwd);
       return res.status(401).json(null);
     }
     const check = await verifyPassword(row.password, pwd);
     if (!check.ok) return res.status(401).json(null);
+    const lockConfig = await readSystemLockConfig();
+    if (isUserSystemLocked(lockConfig, row, PRIMARY_APP_ADMIN_EMAIL)) {
+      return res.status(423).json({ error: 'system_locked', message: SYSTEM_LOCK_MESSAGE });
+    }
     // قيمة قديمة plaintext وطابقت: حوّلها لـ bcrypt فوراً (best-effort).
     if (check.rehash) await rehashPlaintext(pool, row.id, row.password, pwd);
     const out = {
@@ -3070,28 +3071,55 @@ app.post('/auth/logout', async (req, res) => {
 
 app.get('/system-lock', async (req, res) => {
   try {
-    const locked = await readSystemLocked();
+    const config = await readSystemLockConfig();
+    // Authenticated old/new clients get their own result. Unauthenticated
+    // callers only learn the legacy all-users state, never the configuration.
+    const locked = req.authUser
+      ? isUserSystemLocked(config, req.authUser, PRIMARY_APP_ADMIN_EMAIL)
+      : config.enabled && config.lockAll;
     res.json({ locked });
   } catch (e) {
-    res.status(500).json({ error: String(e.message) });
+    console.warn('system-lock status failed:', e && e.message ? e.message : e);
+    res.status(503).json({ error: 'service_unavailable', message: 'الخدمة غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.' });
   }
 });
 
-app.put('/system-lock', async (req, res) => {
+app.get('/system-lock/config', async (req, res) => {
+  if (!canManageSystemLock(req)) return res.status(403).json({ error: 'forbidden' });
   try {
-    const requesterEmail = req.authUser ? req.authUser.emailNorm : '';
-    if (requesterEmail !== PRIMARY_APP_ADMIN_EMAIL) {
-      return res.status(403).json({ error: 'forbidden' });
-    }
-    const locked = req.body?.locked === true;
-    await pool.query(
-      `INSERT INTO app_settings (key, value) VALUES ('system_locked', $1)
-       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-      [locked ? '1' : '0']
-    );
-    res.json({ ok: true, locked });
+    res.json({ config: await readSystemLockConfig() });
   } catch (e) {
-    res.status(500).json({ error: String(e.message) });
+    console.warn('system-lock config read failed:', e && e.message ? e.message : e);
+    res.status(503).json({ error: 'service_unavailable', message: 'الخدمة غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.' });
+  }
+});
+
+app.put('/system-lock/config', async (req, res) => {
+  if (!canManageSystemLock(req)) return res.status(403).json({ error: 'forbidden' });
+  try {
+    const config = await saveSystemLockConfig(req.body?.config || req.body || {});
+    res.json({ ok: true, config });
+  } catch (e) {
+    console.warn('system-lock config save failed:', e && e.message ? e.message : e);
+    res.status(503).json({ error: 'service_unavailable', message: 'الخدمة غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.' });
+  }
+});
+
+// Backward-compatible all-users toggle for older primary-admin clients.
+app.put('/system-lock', async (req, res) => {
+  if (!canManageSystemLock(req)) return res.status(403).json({ error: 'forbidden' });
+  try {
+    const locked = req.body?.locked === true;
+    const current = await readSystemLockConfig();
+    const config = await saveSystemLockConfig({
+      ...current,
+      enabled: locked,
+      lockAll: locked,
+    });
+    res.json({ ok: true, locked: config.enabled && config.lockAll, config });
+  } catch (e) {
+    console.warn('system-lock legacy save failed:', e && e.message ? e.message : e);
+    res.status(503).json({ error: 'service_unavailable', message: 'الخدمة غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.' });
   }
 });
 

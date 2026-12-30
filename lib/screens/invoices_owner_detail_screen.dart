@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../core/invoice_verify_link.dart';
 import '../core/invoices_owner_constants.dart';
 import '../utils/egypt_local_time.dart';
 import '../models/invoices_owner_model.dart';
@@ -746,8 +747,7 @@ class _InvoicesOwnerDetailScreenState extends State<InvoicesOwnerDetailScreen> {
   }
 
   String _buildVerifyUrl(String? token) {
-    if (token == null || token.trim().isEmpty) return '';
-    return 'https://wood-more-dtnp.onrender.com/#/verify/$token';
+    return buildInvoiceVerifyUrl(token);
   }
 
   Widget _buildVerifiedBadgeIcon() {
