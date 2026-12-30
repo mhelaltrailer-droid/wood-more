@@ -1987,7 +1987,7 @@ function canManageSystemLock(req) {
   return isPrimaryAuthUser(req) && primaryAdminPowersActive(req.authUser.email, req);
 }
 
-const SYSTEM_LOCK_MESSAGE = 'النظام في وضع الصيانة. لا يمكن تنفيذ العملية الآن.';
+const SYSTEM_LOCK_MESSAGE = 'System Locked for maintainance please try again later';
 
 // أثناء الصيانة: امنع الكتابة للمستخدمين المقفول عليهم حتى لو الجلسة مفتوحة.
 // الهوية من التوكن فقط؛ لا نثق بـ requesterEmail/userId المرسلة من العميل.

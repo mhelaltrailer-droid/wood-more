@@ -1,5 +1,7 @@
 const String maintenanceMessage =
     'النظام في وضع الصيانة. لا يمكن تنفيذ العملية الآن.';
+const String systemLockedScreenMessage =
+    'System Locked for maintainance please try again later';
 const String technicalErrorMessage =
     'في مشكلة مؤقتة في الخدمة أو الاتصال. حاول مرة أخرى بعد قليل.';
 

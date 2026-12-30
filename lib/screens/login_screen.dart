@@ -454,7 +454,7 @@ class _SystemLockedScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               const Text(
-                maintenanceMessage,
+                systemLockedScreenMessage,
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
