@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
+import '../models/system_lock_config.dart';
 import '../models/user_model.dart';
 import '../models/project_model.dart';
 import '../models/attendance_record_model.dart';
@@ -1129,6 +1130,16 @@ class DatabaseService {
       'key': 'system_locked',
       'value': locked ? '1' : '0',
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<SystemLockConfig> getSystemLockConfig() async {
+    final locked = await isSystemLocked();
+    return SystemLockConfig(enabled: locked, lockAll: locked);
+  }
+
+  Future<SystemLockConfig> saveSystemLockConfig(SystemLockConfig config) async {
+    await setSystemLocked(config.enabled && config.lockAll);
+    return getSystemLockConfig();
   }
 
   Future<Map<String, Map<String, bool>>> getHomeIconsVisibilityConfig() async {

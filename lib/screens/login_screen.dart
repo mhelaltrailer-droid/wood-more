@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/friendly_errors.dart';
 import '../models/user_model.dart';
 import '../services/auth_persistence.dart';
 import '../services/last_project_persistence.dart';
@@ -51,7 +52,7 @@ class _LoginScreenState extends State<LoginScreen> {
       try {
         loginResult = await _db.validateLogin(email, _passwordController.text.trim());
       } catch (e) {
-        if (!e.toString().contains('System Locked')) rethrow;
+        if (!isMaintenanceLockError(e)) rethrow;
         if (!mounted) return;
         setState(() => _isLoading = false);
         Navigator.of(
@@ -129,7 +130,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _errorMessage = 'حدث خطأ: $e';
+          _errorMessage = friendlyErrorMessage(e);
           _isLoading = false;
         });
       }
@@ -167,7 +168,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     if (error != null) ...[
                       const SizedBox(height: 12),
-                      Text(error!, style: TextStyle(color: Colors.red.shade700)),
+                      Text(error!, style: TextStyle(color: Colors.orange.shade800)),
                     ],
                   ],
                 ),
@@ -374,21 +375,21 @@ class _LoginScreenState extends State<LoginScreen> {
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: Colors.red.shade50,
+                                color: Colors.orange.shade50,
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Row(
                                 children: [
                                   Icon(
                                     Icons.error_outline,
-                                    color: Colors.red.shade700,
+                                    color: Colors.orange.shade800,
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
                                       _errorMessage!,
                                       style: TextStyle(
-                                        color: Colors.red.shade700,
+                                        color: Colors.orange.shade800,
                                       ),
                                     ),
                                   ),
@@ -453,7 +454,7 @@ class _SystemLockedScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               const Text(
-                'System Locked for maintainance please try again later',
+                systemLockedScreenMessage,
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),

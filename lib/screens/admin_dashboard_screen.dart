@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/system_lock_config.dart';
 import '../models/user_model.dart';
 import '../services/route_persistence.dart';
 import '../services/storage_service.dart';
@@ -13,6 +14,7 @@ import 'admin_warehouse_withdraw_screen.dart';
 import 'app_versions_screen.dart';
 import 'worker_hours_report_screen.dart';
 import 'home_screen.dart';
+import 'system_lock_admin_screen.dart';
 
 /// لوح التحكم - يظهر لمسؤول التطبيق فقط
 class AdminDashboardScreen extends StatefulWidget {
@@ -26,52 +28,30 @@ class AdminDashboardScreen extends StatefulWidget {
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   final _db = getStorage();
-  bool _systemLocked = false;
-  bool _systemLockLoading = false;
+  SystemLockConfig? _lockConfig;
 
   @override
   void initState() {
     super.initState();
-    _loadSystemLocked();
+    _loadSystemLock();
   }
 
-  Future<void> _loadSystemLocked() async {
+  Future<void> _loadSystemLock() async {
     if (!widget.currentUser.canManageWarehouseWithdrawalReset) return;
     try {
-      final locked = await _db.isSystemLocked();
-      if (!mounted) return;
-      setState(() => _systemLocked = locked);
+      final config = await _db.getSystemLockConfig();
+      if (mounted) setState(() => _lockConfig = config);
     } catch (_) {}
   }
 
-  Future<void> _toggleSystemLocked(bool value) async {
-    setState(() => _systemLockLoading = true);
-    try {
-      await _db.setSystemLocked(
-        value,
-        requesterEmail: widget.currentUser.email,
-      );
-      if (!mounted) return;
-      setState(() => _systemLocked = value);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            value
-                ? 'تم تفعيل وضع الصيانة؛ أي تسجيل (حضور/انصراف/حفظ) للمستخدمين الآخرين مرفوض فوراً، وسيتم إنهاء جلساتهم تلقائياً'
-                : 'تم إلغاء قفل النظام',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تعذر تحديث حالة النظام: $e')),
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _systemLockLoading = false);
-      }
-    }
+  String get _lockSubtitle {
+    final c = _lockConfig;
+    if (c == null) return 'قفل صيانة بالأدوار مع استثناءات للمستخدمين';
+    if (!c.enabled) return 'النظام مفتوح حاليًا';
+    if (c.lockAll) return 'النظام مقفول حاليًا على الكل ما عدا المسؤول الأساسي';
+    return 'القفل مفعّل على ${c.lockedRoles.length} دور، '
+        '${c.lockedUserIds.length} مستخدم دائمًا مقفول، '
+        '${c.allowedUserIds.length} مستخدم دائمًا مسموح';
   }
 
   @override
@@ -127,15 +107,28 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           if (widget.currentUser.canManageWarehouseWithdrawalReset && i == 0) {
             return Card(
               margin: const EdgeInsets.only(bottom: 12),
-              child: SwitchListTile(
-                secondary: Icon(
-                  _systemLocked ? Icons.build_circle : Icons.lock_open,
+              child: ListTile(
+                leading: Icon(
+                  (_lockConfig?.enabled ?? false)
+                      ? Icons.build_circle
+                      : Icons.lock_open,
                   color: const Color(0xFF1B5E20),
                 ),
-                title: const Text('System Lock (Maintenance)', style: TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(_systemLocked ? 'النظام مقفول حالياً لجميع المستخدمين' : 'النظام متاح لتسجيل الدخول'),
-                value: _systemLocked,
-                onChanged: _systemLockLoading ? null : _toggleSystemLocked,
+                title: const Text('قفل النظام (الصيانة)',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(_lockSubtitle),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => SystemLockAdminScreen(
+                        currentUser: widget.currentUser,
+                      ),
+                    ),
+                  );
+                  _loadSystemLock();
+                },
               ),
             );
           }

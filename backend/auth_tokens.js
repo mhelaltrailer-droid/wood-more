@@ -107,6 +107,7 @@ function isSensitiveRoute(method, path) {
   if ((m === 'PUT' || m === 'PATCH' || m === 'DELETE') && /^\/users\/\d+\/?$/.test(p)) return true;
   if (m === 'PUT' && /^\/users\/\d+\/password\/?$/.test(p)) return true;
   if (m === 'PUT' && p === '/system-lock') return true;
+  if ((m === 'GET' || m === 'PUT') && p === '/system-lock/config') return true;
   if (m === 'PUT' && p.startsWith('/home-icons-visibility/')) return true;
   return false;
 }

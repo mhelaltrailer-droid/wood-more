@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'api_http.dart' as http;
 import 'auth_token_session.dart';
+import '../core/friendly_errors.dart';
+import '../models/system_lock_config.dart';
 import '../models/user_model.dart';
 import '../models/project_model.dart';
 import '../models/attendance_record_model.dart';
@@ -83,75 +85,29 @@ class ApiStorageService {
 
   Exception _apiHttpException(http.Response r, {String? path}) {
     final body = r.body.trim();
-    if (AuthTokenSession.authErrorCode(r.statusCode, body) ==
-        'update_required') {
+    if (AuthTokenSession.authErrorCode(r.statusCode, body) == 'update_required') {
       return Exception('من فضلك حدّث التطبيق');
     }
-    if (r.statusCode == 423) {
-      try {
-        final decoded = jsonDecode(body);
-        if (decoded is Map &&
-            (decoded['error']?.toString() == 'system_locked' ||
-                decoded['message'] != null)) {
-          return Exception(
-            'النظام في وضع الصيانة. لا يمكن تنفيذ العملية الآن.',
-          );
-        }
-      } catch (_) {}
-      return Exception('النظام في وضع الصيانة. لا يمكن تنفيذ العملية الآن.');
-    }
-    final htmlRouteMissing = body.contains('<pre>Cannot GET') ||
-        body.contains('<pre>Cannot POST') ||
-        body.contains('<pre>Cannot PATCH') ||
-        body.contains('<pre>Cannot DELETE');
-    final isHtml = body.startsWith('<!DOCTYPE') ||
-        body.startsWith('<html') ||
-        htmlRouteMissing;
-    final p = path ?? '';
-    if (r.statusCode == 404 && isHtml) {
-      if (p.contains('ms-sd') || p.contains('mos-itp')) {
-        return Exception(
-          'الخادم على Render لا يتضمن مسارات MS-SD / MoS-ITP بعد (404).\n'
-          'يجب نشر آخر نسخة من backend/server.js على خدمة wood-more-api ثم إعادة المحاولة.',
-        );
-      }
-      if (p.startsWith('reports/')) {
-        return Exception(
-          'الخادم لا يتضمن مسارات تقارير السحب والمرفقات بعد (404).\n'
-          'يجب نشر آخر نسخة من backend على الخادم ثم إعادة المحاولة.',
-        );
-      }
-      if (p.contains('shop-drawing')) {
-        return Exception(
-          'الخادم لا يتضمن مسارات Shop-Drawing & PO بعد (404).\n'
-          'للتجربة محلياً: شغّل backend (node server.js) واضبط web/config.json على http://localhost:3000\n'
-          'أو انشر آخر نسخة من backend على Render.',
-        );
-      }
-      return Exception(
-        'المسار غير موجود على الخادم (404)${p.isNotEmpty ? ': $p' : ''}',
-      );
-    }
-    if (isHtml) {
-      return Exception('خطأ من الخادم (${r.statusCode}). تحقق من نشر API محدّث.');
-    }
+    if (r.statusCode == 423) return const MaintenanceLockException();
+    if (r.statusCode >= 500) return ApiTechnicalException(r.statusCode);
     try {
       final decoded = jsonDecode(body);
-      if (decoded is Map && decoded['error'] != null) {
-        return Exception(decoded['error'].toString());
+      if (decoded is Map) {
+        final message = decoded['message']?.toString().trim() ?? '';
+        if (RegExp(r'[\u0600-\u06FF]').hasMatch(message)) {
+          return Exception(message);
+        }
+        final error = decoded['error']?.toString().trim() ?? '';
+        if (error.isNotEmpty) return Exception(error);
       }
     } catch (_) {}
-    return Exception(body.isNotEmpty ? body : 'HTTP ${r.statusCode}');
+    return ApiTechnicalException(r.statusCode);
   }
 
-  bool _isMissingApiPath(Object e) {
-    final s = e.toString();
-    return s.contains('المسار غير موجود على الخادم (404)') ||
-        s.contains('Cannot GET');
-  }
+  bool _isMissingApiPath(Object e) =>
+      e is ApiTechnicalException && e.statusCode == 404;
 
   Future<http.Response> _httpGet(Uri uri, {int attempts = 3}) async {
-    Object? lastError;
     final headers = _reqHeaders();
     for (var attempt = 0; attempt < attempts; attempt++) {
       try {
@@ -159,13 +115,12 @@ class ApiStorageService {
           uri,
           headers: headers.isEmpty ? null : headers,
         );
-      } catch (error) {
-        lastError = error;
+      } catch (_) {
         if (attempt + 1 >= attempts) break;
         await Future<void>.delayed(Duration(milliseconds: 250 * (attempt + 1)));
       }
     }
-    throw lastError ?? Exception('request failed');
+    throw const ApiTechnicalException();
   }
 
   Future<Map<String, dynamic>> _get(String path) async {
@@ -257,7 +212,7 @@ class ApiStorageService {
       body: jsonEncode(body),
       headers: _reqHeaders({'Content-Type': 'application/json'}),
     );
-    if (r.statusCode >= 400) throw Exception(r.body);
+    if (r.statusCode >= 400) throw _apiHttpException(r, path: path);
   }
 
   Future<void> _put(String path, Map<String, dynamic> body) async {
@@ -267,13 +222,13 @@ class ApiStorageService {
       body: jsonEncode(body),
       headers: _reqHeaders({'Content-Type': 'application/json'}),
     );
-    if (r.statusCode >= 400) throw Exception(r.body);
+    if (r.statusCode >= 400) throw _apiHttpException(r, path: path);
   }
 
   Future<void> _delete(String path) async {
     final uri = Uri.parse(_path(path));
     final r = await http.delete(uri, headers: _reqHeaders());
-    if (r.statusCode >= 400) throw Exception(r.body);
+    if (r.statusCode >= 400) throw _apiHttpException(r, path: path);
   }
 
   Future<UserModel?> getUserByEmail(String email) async {
@@ -300,18 +255,9 @@ class ApiStorageService {
     );
     if (r.statusCode == 401) return null;
     if (r.statusCode == 423) {
-      throw Exception('System Locked for maintainance please try again later');
+      throw const MaintenanceLockException();
     }
-    if (r.statusCode != 200) {
-      var detail = 'تعذر الاتصال بالخادم (${r.statusCode})';
-      try {
-        final decoded = jsonDecode(r.body);
-        if (decoded is Map && decoded['error'] != null) {
-          detail = '$detail: ${decoded['error']}';
-        }
-      } catch (_) {}
-      throw Exception(detail);
-    }
+    if (r.statusCode != 200) throw _apiHttpException(r, path: 'auth/login');
     if (r.body.isEmpty) return null;
     final decoded = jsonDecode(r.body);
     if (decoded == null || decoded is! Map<String, dynamic>) return null;
@@ -327,7 +273,7 @@ class ApiStorageService {
       headers: {'Content-Type': 'application/json'},
     );
     if (r.statusCode >= 400) {
-      throw Exception('forgot-password failed (${r.statusCode})');
+      throw const ApiTechnicalException();
     }
   }
 
@@ -355,15 +301,38 @@ class ApiStorageService {
     }
   }
 
+  Future<SystemLockConfig> getSystemLockConfig() async {
+    final data = await _get('system-lock/config');
+    final config = data['config'];
+    return SystemLockConfig.fromMap(
+      config is Map ? Map<String, dynamic>.from(config) : null,
+    );
+  }
+
+  Future<SystemLockConfig> saveSystemLockConfig(
+    SystemLockConfig config,
+  ) async {
+    final uri = Uri.parse(_path('system-lock/config'));
+    final r = await http.put(
+      uri,
+      body: jsonEncode({'config': config.toMap()}),
+      headers: _reqHeaders({'Content-Type': 'application/json'}),
+    );
+    if (r.statusCode >= 400) {
+      throw _apiHttpException(r, path: 'system-lock/config');
+    }
+    final decoded = jsonDecode(r.body);
+    final saved = decoded is Map ? decoded['config'] : null;
+    return SystemLockConfig.fromMap(
+      saved is Map ? Map<String, dynamic>.from(saved) : config.toMap(),
+    );
+  }
+
   Future<void> setSystemLocked(
     bool locked, {
     String? requesterEmail,
   }) async {
-    await _put('system-lock', {
-      'locked': locked,
-      if (requesterEmail != null)
-        'requesterEmail': requesterEmail.trim().toLowerCase(),
-    });
+    await _put('system-lock', {'locked': locked});
   }
 
   Future<Map<String, Map<String, bool>>> getHomeIconsVisibilityConfig() async {

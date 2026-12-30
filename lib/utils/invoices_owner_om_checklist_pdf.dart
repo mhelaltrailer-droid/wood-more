@@ -6,6 +6,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import '../core/invoice_verify_link.dart';
 import '../core/invoices_owner_constants.dart';
 import '../models/invoices_owner_model.dart';
 import 'pdf_share.dart';
@@ -46,10 +47,8 @@ Future<void> shareInvoicesOwnerOmChecklistPdf({
   const pageMargin = 28.0;
   final contentWidth = PdfPageFormat.a4.width - (pageMargin * 2);
 
-  String? verifyUrl;
-  if (verifyToken != null && verifyToken.trim().isNotEmpty) {
-    verifyUrl = 'https://wood-more-dtnp.onrender.com/#/verify/$verifyToken';
-  }
+  final builtVerifyUrl = buildInvoiceVerifyUrl(verifyToken);
+  final String? verifyUrl = builtVerifyUrl.isEmpty ? null : builtVerifyUrl;
 
   final doc = pw.Document();
   doc.addPage(
