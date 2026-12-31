@@ -26,6 +26,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _passwordFocusNode = FocusNode();
   final _db = getStorage();
   bool _isLoading = false;
   bool _obscurePassword = true;
@@ -34,10 +35,12 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _passwordFocusNode.dispose();
     super.dispose();
   }
 
   Future<void> _login() async {
+    if (_isLoading) return;
     if (!_formKey.currentState!.validate()) return;
 
     setState(() {
@@ -322,6 +325,10 @@ class _LoginScreenState extends State<LoginScreen> {
                             controller: _emailController,
                             keyboardType: TextInputType.emailAddress,
                             textDirection: TextDirection.ltr,
+                            textInputAction: TextInputAction.next,
+                            autofillHints: const [AutofillHints.username],
+                            onFieldSubmitted: (_) =>
+                                _passwordFocusNode.requestFocus(),
                             decoration: const InputDecoration(
                               labelText: 'البريد الإلكتروني',
                               hintText: 'user@mail.com',
@@ -338,8 +345,12 @@ class _LoginScreenState extends State<LoginScreen> {
                           const SizedBox(height: 16),
                           TextFormField(
                             controller: _passwordController,
+                            focusNode: _passwordFocusNode,
                             obscureText: _obscurePassword,
                             textDirection: TextDirection.ltr,
+                            textInputAction: TextInputAction.done,
+                            autofillHints: const [AutofillHints.password],
+                            onFieldSubmitted: (_) => _login(),
                             decoration: InputDecoration(
                               labelText: 'كلمة السر',
                               hintText: 'الافتراضية المؤقتة: 0000',
